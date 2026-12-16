@@ -298,6 +298,8 @@ export default function App() {
     nagadLogo: "",
     rocketLogo: "",
     minWithdraw: 100,
+    minDeposit: 200,
+    maxDeposit: 50000,
     specialReferral: "KODA777"
   });
 
@@ -626,7 +628,7 @@ export default function App() {
   }, [timerActive, timer]);
 
   // Provider PNG Logo Renderer (with clean fallback badge)
-  const renderProviderLogo = (method, sizeClass = "w-7 h-7") => {
+  const renderProviderLogo = (method, sizeClass = "w-7 h-7", plain = false) => {
     const key = `${method.toLowerCase()}Logo`;
     const customUrl = gateways[key];
     if (customUrl) {
@@ -634,7 +636,7 @@ export default function App() {
         <img
           src={customUrl}
           alt={`${method} logo`}
-          className={`${sizeClass} object-contain rounded-md bg-white/95 p-0.5 shadow-sm shrink-0`}
+          className={`${sizeClass} object-contain shrink-0 ${plain ? '' : 'rounded-md bg-white/95 p-0.5 shadow-sm'}`}
         />
       );
     }
@@ -1033,6 +1035,12 @@ export default function App() {
       return;
     }
     if (!depositAmount || !depositTrxId || !senderPhone) return;
+    const depMin = Number(gateways.minDeposit) || 200;
+    const depMax = Number(gateways.maxDeposit) || 50000;
+    if (Number(depositAmount) < depMin || Number(depositAmount) > depMax) {
+      showToast(`Deposit amount must be between ৳${depMin.toLocaleString()} and ৳${depMax.toLocaleString()}.`, "warning");
+      return;
+    }
     if (!depositScreenshot) {
       showToast("Please upload your Payment Screenshot (SS) before submitting.", "warning");
       return;
@@ -2425,6 +2433,24 @@ export default function App() {
                       />
                     </div>
                     <div>
+                      <label className="text-xs text-slate-400">Minimum Deposit (৳)</label>
+                      <input
+                        type="number"
+                        value={gateways.minDeposit}
+                        onChange={(e) => setGateways({ ...gateways, minDeposit: Number(e.target.value) })}
+                        className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs text-slate-400">Maximum Deposit (৳)</label>
+                      <input
+                        type="number"
+                        value={gateways.maxDeposit}
+                        onChange={(e) => setGateways({ ...gateways, maxDeposit: Number(e.target.value) })}
+                        className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-white"
+                      />
+                    </div>
+                    <div>
                       <label className="text-xs text-slate-400">Special Referral Code (10% Off)</label>
                       <input
                         type="text"
@@ -2901,30 +2927,64 @@ export default function App() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-6">
+              <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl">
                   <div>
                     <label className="text-xs text-slate-400 block mb-2 font-medium">1. Select Financial Provider</label>
-                    <div className="grid grid-cols-3 gap-3">
-                      {['bKash', 'Nagad', 'Rocket'].map(m => (
-                        <button
-                          type="button"
-                          key={m}
-                          onClick={() => setDepositMethod(m)}
-                          className={`py-3 px-2 text-xs font-semibold rounded-xl border transition flex flex-col items-center justify-center gap-1.5 ${
-                            depositMethod === m
-                              ? 'bg-blue-600 border-blue-400 text-white shadow-lg shadow-blue-900/40'
-                              : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-800'
-                          }`}
-                        >
-                          {renderProviderLogo(m, "w-8 h-8")}
-                          <span className="font-bold">{m}</span>
-                          <span className="text-[10px] opacity-80">Personal</span>
-                        </button>
-                      ))}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      {[
+                        { name: 'bKash', badge: 'Instant', color: '#E2136E', bar: 'border-t-[#E2136E]', badgeCls: 'bg-pink-600/20 text-pink-400 border-pink-600/50' },
+                        { name: 'Nagad', badge: 'Fast', color: '#F6921E', bar: 'border-t-[#F6921E]', badgeCls: 'bg-orange-500/20 text-orange-400 border-orange-500/50' },
+                        { name: 'Rocket', badge: 'Verified', color: '#8C3494', bar: 'border-t-[#8C3494]', badgeCls: 'bg-purple-600/20 text-purple-400 border-purple-600/50' }
+                      ].map(g => {
+                        const selected = depositMethod === g.name;
+                        const num = gateways[g.name.toLowerCase()] || gateways.bkash;
+                        return (
+                          <button
+                            type="button"
+                            key={g.name}
+                            onClick={() => setDepositMethod(g.name)}
+                            style={selected ? { borderColor: g.color, boxShadow: `0 0 18px ${g.color}55` } : undefined}
+                            className={`text-left rounded-2xl border border-t-4 bg-slate-900 p-4 transition space-y-3 ${
+                              selected ? '' : `border-slate-800 ${g.bar} hover:bg-slate-800/60`
+                            }`}
+                          >
+                            <div className="flex items-center gap-3">
+                              <div className="w-16 h-16 shrink-0 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-center p-2">
+                                {renderProviderLogo(g.name, "w-full h-full", true)}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-bold text-white truncate">{g.name}</p>
+                                <p className="text-[11px] text-slate-400 truncate">Personal / Send Money</p>
+                              </div>
+                              <div className="flex flex-col items-end gap-1.5 shrink-0">
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${g.badgeCls}`}>
+                                  {g.badge}
+                                </span>
+                                {selected && (
+                                  <span
+                                    style={{ backgroundColor: g.color }}
+                                    className="w-5 h-5 rounded-full text-white text-[11px] font-bold flex items-center justify-center"
+                                  >
+                                    ✓
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5">
+                              <span className="text-sm font-extrabold font-mono tracking-wider text-yellow-400">{num}</span>
+                            </div>
+                            <p className="text-[11px] text-slate-500">
+                              Min ৳{(Number(gateways.minDeposit) || 200).toLocaleString()} • Max ৳{(Number(gateways.maxDeposit) || 50000).toLocaleString()}
+                            </p>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
+              </div>
 
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-6">
                   <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
                     <div className="flex justify-between items-center">
                       <span className="text-xs text-slate-400">Official {depositMethod} Personal Line:</span>
@@ -3002,8 +3062,9 @@ export default function App() {
                         <input
                           type="number"
                           required
-                          min="10"
-                          placeholder="500"
+                          min={Number(gateways.minDeposit) || 200}
+                          max={Number(gateways.maxDeposit) || 50000}
+                          placeholder={String(Number(gateways.minDeposit) || 200)}
                           value={depositAmount}
                           onChange={(e) => setDepositAmount(e.target.value)}
                           className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-sm text-white focus:border-blue-500 focus:outline-none"
