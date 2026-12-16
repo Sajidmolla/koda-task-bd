@@ -345,6 +345,7 @@ export default function App() {
   const [myWithdrawals, setMyWithdrawals] = useState([]);
   const [completedTasks, setCompletedTasks] = useState({});
   const [userSearchQuery, setUserSearchQuery] = useState('');
+  const [adminUserFolder, setAdminUserFolder] = useState('new');
   const [financeFilterStatus, setFinanceFilterStatus] = useState('All');
 
   // Task Countdown Modal
@@ -794,7 +795,8 @@ export default function App() {
         referralEarnings: 0,
         package: null,
         status: "Active",
-        completedTasks: {}
+        completedTasks: {},
+        createdAtMs: Date.now()
       };
       await setDoc(doc(db, "users", res.user.uid), newUserDoc);
       setUserData({ uid: res.user.uid, ...newUserDoc });
@@ -1336,6 +1338,19 @@ export default function App() {
     u.phone?.includes(userSearchQuery) ||
     u.referralCode?.toLowerCase().includes(userSearchQuery.toLowerCase())
   );
+
+  // User folders: accounts without a signup timestamp (created before this update) live in "Old Users".
+  // Every account created from now on gets createdAtMs and shows up in "New Users".
+  // An admin can also move any user manually (stored in the userFolder field).
+  const getUserFolder = (u) => {
+    if (u?.userFolder === 'old' || u?.userFolder === 'new') return u.userFolder;
+    return typeof u?.createdAtMs === 'number' ? 'new' : 'old';
+  };
+  const oldUsersCount = allUsers.filter(u => getUserFolder(u) === 'old').length;
+  const newUsersCount = allUsers.filter(u => getUserFolder(u) === 'new').length;
+  const folderUsers = filteredUsers
+    .filter(u => getUserFolder(u) === adminUserFolder)
+    .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
 
   const visibleTasks = tasks.filter(tk => tk.active !== false);
   const myReferralCodeDisplay = userData?.referralCode || "N/A";
@@ -2298,7 +2313,7 @@ export default function App() {
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                     <div>
                       <h3 className="text-lg font-semibold text-slate-200">
-                        Registered Users ({filteredUsers.length})
+                        Registered Users ({allUsers.length})
                       </h3>
                       <p className="text-xs text-slate-400">
                         Adjust wallet balances, inspect packages, or toggle account suspension.
@@ -2313,14 +2328,53 @@ export default function App() {
                     />
                   </div>
 
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {[
+                      { id: 'new', icon: '🆕', label: 'New Users', desc: 'Accounts created from now on', count: newUsersCount, active: 'border-emerald-500 bg-emerald-500/10' },
+                      { id: 'old', icon: '📁', label: 'Old Users', desc: 'Accounts that existed before', count: oldUsersCount, active: 'border-amber-500 bg-amber-500/10' }
+                    ].map(f => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setAdminUserFolder(f.id)}
+                        className={`text-left p-4 rounded-xl border transition flex items-center justify-between gap-3 ${
+                          adminUserFolder === f.id
+                            ? f.active
+                            : 'border-slate-800 bg-slate-950 hover:bg-slate-800/60'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="text-2xl">{f.icon}</span>
+                          <div>
+                            <p className="text-sm font-bold text-white">{f.label}</p>
+                            <p className="text-[11px] text-slate-400">{f.desc}</p>
+                          </div>
+                        </div>
+                        <span className="text-lg font-extrabold text-white">{f.count}</span>
+                      </button>
+                    ))}
+                  </div>
+
                   <div className="space-y-4">
-                    {filteredUsers.length === 0 ? (
-                      <p className="text-xs text-slate-500 text-center py-6">No users found.</p>
+                    {folderUsers.length === 0 ? (
+                      <p className="text-xs text-slate-500 text-center py-6">
+                        {adminUserFolder === 'new' ? 'No new users yet. Newly registered accounts will appear here.' : 'No users found in this folder.'}
+                      </p>
                     ) : (
-                      filteredUsers.map(usr => (
+                      folderUsers.map(usr => (
                         <UserAdminRow
                           key={usr.id || usr.uid}
                           usr={usr}
+                          folder={adminUserFolder}
+                          onMoveFolder={async () => {
+                            const target = adminUserFolder === 'old' ? 'new' : 'old';
+                            try {
+                              await updateDoc(doc(db, "users", usr.id), { userFolder: target });
+                              showToast(`${usr.email} moved to ${target === 'old' ? 'Old' : 'New'} Users`, "info");
+                            } catch (err) {
+                              showToast("Error: " + err.message, "error");
+                            }
+                          }}
                           onUpdate={async (depVal, earnVal) => {
                             try {
                               await updateDoc(doc(db, "users", usr.id), {
@@ -4086,7 +4140,7 @@ function PackageAdminCard({ pkg, onSave, onDelete }) {
 }
 
 // Editable Admin User Row
-function UserAdminRow({ usr, onUpdate, onToggleBan }) {
+function UserAdminRow({ usr, folder, onMoveFolder, onUpdate, onToggleBan }) {
   const [depWallet, setDepWallet] = useState(usr.depositWallet || 0);
   const [earnWallet, setEarnWallet] = useState(usr.earningsWallet || 0);
 
@@ -4114,16 +4168,27 @@ function UserAdminRow({ usr, onUpdate, onToggleBan }) {
             </span>
           </p>
         </div>
-        {usr.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase() && (
-          <button
-            onClick={onToggleBan}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg text-white ${
-              usr.status === 'Banned' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'
-            }`}
-          >
-            {usr.status === 'Banned' ? 'Unban User' : 'Ban User'}
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {onMoveFolder && (
+            <button
+              type="button"
+              onClick={onMoveFolder}
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700"
+            >
+              {folder === 'old' ? '🆕 Move to New' : '📁 Move to Old'}
+            </button>
+          )}
+          {usr.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase() && (
+            <button
+              onClick={onToggleBan}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg text-white ${
+                usr.status === 'Banned' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'
+              }`}
+            >
+              {usr.status === 'Banned' ? 'Unban User' : 'Ban User'}
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-3 border-t border-slate-800">
