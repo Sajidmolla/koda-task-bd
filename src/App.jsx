@@ -1531,7 +1531,8 @@ export default function App() {
               <div className="flex flex-wrap items-center gap-2 bg-slate-900 border border-slate-800 p-2 rounded-xl">
                 {[
                   { id: 'overview', label: '📊 Overview' },
-                  { id: 'finance', label: '💳 Finance', badge: totalPendingFinance },
+                  { id: 'deposits', label: '💰 Deposits', badge: pendingDepositsCount },
+                  { id: 'withdrawals', label: '🏧 Withdrawals', badge: pendingWithdrawalsCount },
                   { id: 'packages', label: '📦 Packages' },
                   { id: 'tasks', label: '✨ Tasks' },
                   { id: 'users', label: '👤 Users' },
@@ -1582,12 +1583,12 @@ export default function App() {
               )}
 
               {/* Admin Finance: Serial Ordered + Date/Time + Approve / Processing / Reject */}
-              {adminSubTab === 'finance' && (
+              {adminSubTab === 'deposits' && (
                 <div className="space-y-6">
                   <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <h3 className="text-sm font-bold text-slate-200">
-                        Serial-Ordered Finance Ledger (Newest First)
+                        Deposit Ledger (Newest First)
                       </h3>
                       <p className="text-xs text-slate-400">
                         Inspect payment screenshots, date &amp; time, and set status to Approve, Processing, or Reject.
@@ -1752,6 +1753,37 @@ export default function App() {
                           );
                         })
                       )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {adminSubTab === 'withdrawals' && (
+                <div className="space-y-6">
+                  <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-200">
+                        Withdrawal Ledger (Newest First)
+                      </h3>
+                      <p className="text-xs text-slate-400">
+                        Review payout requests, send the money manually, then set status to Approve, Processing, or Reject.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {['All', 'Processing', 'Approved', 'Rejected'].map(st => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setFinanceFilterStatus(st)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                            financeFilterStatus === st
+                              ? 'bg-indigo-600 border-indigo-500 text-white shadow'
+                              : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
