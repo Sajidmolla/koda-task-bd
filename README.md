@@ -11,3 +11,9 @@ React + Vite + Tailwind + Firebase (Auth anonymous + Firestore).
 
 ## Build
 `npm run build` (output: `dist/`)
+
+## Vercel deploy
+Vercel e `.env` file upload hoy na. Project → Settings → Environment Variables e
+`.env.example` er shob `VITE_FIREBASE_*` value add kore **Redeploy** korun.
+Firebase Console → Authentication → Settings → Authorized domains e Vercel domain
+(`your-app.vercel.app`) add korun.
