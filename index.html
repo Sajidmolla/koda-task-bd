@@ -3,11 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Koda Task</title>
-    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+    <meta name="theme-color" content="#070d18" />
+    <title>KODA Task</title>
   </head>
-  <body class="bg-[#070d18]">
+  <body>
     <div id="root"></div>
+    <script>
+      // Load howar age/shomoy JS error hole screen e dekhao
+      window.addEventListener('error', function (e) {
+        var r = document.getElementById('root');
+        if (r && !r.children.length) {
+          r.innerHTML = '<pre style="padding:20px;color:#fecaca;white-space:pre-wrap;font:13px monospace">JS error: ' +
+            (e.message || e) + '</pre>';
+        }
+      });
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

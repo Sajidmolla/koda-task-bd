@@ -16,12 +16,35 @@ import {
   onSnapshot
 } from 'firebase/firestore';
 
+const env = import.meta.env;
 const firebaseConfig =
-  typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
-const app = initializeApp(firebaseConfig);
+  typeof __firebase_config !== 'undefined'
+    ? JSON.parse(__firebase_config)
+    : {
+        apiKey: env.VITE_FIREBASE_API_KEY || 'AIzaSyCbzkhBZkwfyQunRgkiiIHLmoMzzno3lRU',
+        authDomain:
+          env.VITE_FIREBASE_AUTH_DOMAIN || 'koda-task-bd-43172.firebaseapp.com',
+        projectId: env.VITE_FIREBASE_PROJECT_ID || 'koda-task-bd-43172',
+        storageBucket:
+          env.VITE_FIREBASE_STORAGE_BUCKET ||
+          'koda-task-bd-43172.firebasestorage.app',
+        messagingSenderId:
+          env.VITE_FIREBASE_MESSAGING_SENDER_ID || '17624227098',
+        appId:
+          env.VITE_FIREBASE_APP_ID || '1:17624227098:web:3cab9bd3789f286bd520a3'
+      };
+const firebaseReady = Boolean(firebaseConfig.apiKey);
+const app = initializeApp(
+  firebaseReady
+    ? firebaseConfig
+    : { apiKey: 'missing', projectId: 'missing', appId: 'missing' }
+);
 const auth = getAuth(app);
 const db = getFirestore(app);
-const appId = typeof __app_id !== 'undefined' ? __app_id : 'koda-task-app';
+const appId =
+  typeof __app_id !== 'undefined'
+    ? __app_id
+    : env.VITE_APP_ID || 'koda-task-app';
 
 const INITIAL_PACKAGES = [
   {
@@ -1101,6 +1124,12 @@ export default function App() {
       )}
 
       <div>
+        {!firebaseReady && (
+          <div className="bg-red-950/90 border-b border-red-500/50 text-red-200 text-xs text-center px-4 py-2.5">
+            ⚠ Firebase config set kora nai. Vercel → Settings → Environment Variables e
+            VITE_FIREBASE_* value gula boshiye Redeploy korun.
+          </div>
+        )}
         {/* Top Header */}
         <header className="bg-[#0d1526]/95 backdrop-blur border-b border-slate-800/80 sticky top-0 z-40">
           <div className="max-w-7xl mx-auto px-3 md:px-6 py-3 flex flex-col md:flex-row justify-between items-center gap-3">
