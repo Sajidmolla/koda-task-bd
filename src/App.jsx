@@ -16,12 +16,26 @@ import {
   onSnapshot
 } from 'firebase/firestore';
 
+const env = import.meta.env;
 const firebaseConfig =
-  typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
-const app = initializeApp(firebaseConfig);
+  typeof __firebase_config !== 'undefined'
+    ? JSON.parse(__firebase_config)
+    : {
+        apiKey: env.VITE_FIREBASE_API_KEY,
+        authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
+        projectId: env.VITE_FIREBASE_PROJECT_ID,
+        storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
+        messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+        appId: env.VITE_FIREBASE_APP_ID
+      };
+const firebaseReady = Boolean(firebaseConfig.apiKey);
+const app = initializeApp(firebaseReady ? firebaseConfig : { apiKey: 'missing' });
 const auth = getAuth(app);
 const db = getFirestore(app);
-const appId = typeof __app_id !== 'undefined' ? __app_id : 'koda-task-app';
+const appId =
+  typeof __app_id !== 'undefined'
+    ? __app_id
+    : env.VITE_APP_ID || 'koda-task-app';
 
 const INITIAL_PACKAGES = [
   {
