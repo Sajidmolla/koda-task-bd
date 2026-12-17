@@ -1,48 +1,29 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { initializeApp, getApps } from "firebase/app";
+import React, { useState, useEffect, useRef } from 'react';
+import { initializeApp } from 'firebase/app';
 import {
   getAuth,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  signOut,
+  signInAnonymously,
+  signInWithCustomToken,
   onAuthStateChanged
-} from "firebase/auth";
+} from 'firebase/auth';
 import {
   getFirestore,
   doc,
   setDoc,
-  getDoc,
-  collection,
-  addDoc,
   updateDoc,
   deleteDoc,
-  serverTimestamp,
-  query,
-  where,
+  collection,
   onSnapshot
-} from "firebase/firestore";
+} from 'firebase/firestore';
 
-// Live Firebase Configuration
-const firebaseConfig = {
-  apiKey: "AIzaSyCbzkhBZkwfyQunRgkiiIHLmoMzzno3lRU",
-  authDomain: "koda-task-bd-43172.firebaseapp.com",
-  projectId: "koda-task-bd-43172",
-  storageBucket: "koda-task-bd-43172.firebasestorage.app",
-  messagingSenderId: "17624227098",
-  appId: "1:17624227098:web:3cab9bd3789f286bd520a3",
-  measurementId: "G-TKD5PVVQ8G"
-};
-
-// Admin account email with full panel access
-const ADMIN_EMAIL = '1roxi1@gmail.com';
-
-// Initialize Firebase only once
-const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
+const firebaseConfig =
+  typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'koda-task-app';
 
-// Default Membership Plans (Basic 5 / Standard 10 / Premium 18 / VIP 30 daily tasks)
-const DEFAULT_PACKAGES = [
+const INITIAL_PACKAGES = [
   {
     id: 'p1',
     name: 'Basic Starter',
@@ -53,7 +34,7 @@ const DEFAULT_PACKAGES = [
     desc: 'Perfect for beginners looking to earn daily pocket money with easy micro-tasks.',
     features: [
       '5 Daily AI & Ad Tasks',
-      '৳100 Daily Guaranteed Potential',
+      '৳100 Daily Cap Potential',
       '30 Days Validity',
       'Instant bKash/Nagad Payout',
       'Standard Support'
@@ -69,7 +50,7 @@ const DEFAULT_PACKAGES = [
     desc: 'Most popular membership plan with enhanced daily income and high-tier tasks.',
     features: [
       '10 Daily AI & Ad Tasks',
-      '৳450 Daily Potential (৳13,500/mo)',
+      '৳450 Daily Cap Potential',
       '30 Days Validity',
       'Priority Withdrawal Queue',
       'Dedicated Telegram Support'
@@ -85,7 +66,7 @@ const DEFAULT_PACKAGES = [
     desc: 'Advanced package for serious earners offering high payout AI tasks and extended validity.',
     features: [
       '18 Daily Premium Tasks',
-      '৳950 Daily Potential (৳42,750 total)',
+      '৳950 Daily Cap Potential',
       'Extended 45 Days Validity',
       'VIP Fast Cashouts',
       'Exclusive High-Reward AI tasks'
@@ -93,1272 +74,884 @@ const DEFAULT_PACKAGES = [
   },
   {
     id: 'p4',
-    name: 'VIP Master Elite',
+    name: 'Master Elite',
     price: 5000,
     validity: '60 Days',
     dailyTasks: 30,
     dailyPotential: 1700,
-    desc: 'Ultimate membership with maximum daily task limits, highest rewards and instant payouts.',
+    desc: 'Ultimate membership with maximum daily task limits and highest rewards.',
     features: [
       '30 Daily High-Reward Tasks',
-      '৳1700 Daily Potential (৳102,000 total)',
+      '৳1700 Daily Cap Potential',
       '60 Days Long Validity',
       'Instant Automated Cashouts',
       'Personal Account Manager'
     ]
+  },
+  {
+    id: 'p5',
+    name: 'VIP Master Elite',
+    price: 10500,
+    validity: '90 Days',
+    dailyTasks: 50,
+    dailyPotential: 3500,
+    desc: 'Top-tier executive membership with maximum daily tasks, highest earning cap, and VIP priority.',
+    features: [
+      '50 Daily High-Reward Tasks',
+      '৳3500 Daily Cap Potential',
+      '90 Days Extended Validity',
+      'Instant Priority Cashouts',
+      'Dedicated VIP Account Manager'
+    ]
   }
 ];
 
-// Fallback tasks shown if Firestore "tasks" collection is empty
-const DEFAULT_TASKS = [
+const INITIAL_TASKS = [
   {
-    id: 't1',
-    title: 'YouTube Video Watch & Subscribe',
-    titleBn: 'ইউটিউব ভিডিও দেখুন ও সাবস্ক্রাইব করুন',
-    platform: 'YouTube',
-    instructions: 'Open the link, watch for at least 25 seconds, like and subscribe to the channel.',
+    id: '1',
+    title: 'Audit Cloud Telemetry Feed',
+    category: 'Node Audit',
+    desc: 'Review daily network node availability and confirm status.',
+    reward: 15,
+    timerSec: 8,
+    link: 'https://example.com/telemetry',
+    linkLabel: 'Visit Link'
+  },
+  {
+    id: '2',
+    title: 'Verify Institutional Partner Portal',
+    category: 'Portal Visit',
+    desc: 'Visit official partner page and stay for the countdown timer.',
     reward: 10,
-    link: 'https://youtube.com',
-    timerSec: 25,
-    minTier: 'Any',
-    verificationMode: 'timer',
-    proofLabel: '',
-    active: true,
-    order: 1
+    timerSec: 6,
+    link: 'https://taskfinity.app',
+    linkLabel: 'Open Task Link'
   },
   {
-    id: 't2',
-    title: 'Facebook Page Follow & Like',
-    titleBn: 'ফেসবুক পেজ ফলো ও লাইক করুন',
-    platform: 'Facebook',
-    instructions: 'Visit the Facebook page, hit Follow, and like the pinned post.',
-    reward: 8,
-    link: 'https://facebook.com',
-    timerSec: 20,
-    minTier: 'Any',
-    verificationMode: 'timer',
-    proofLabel: '',
-    active: true,
-    order: 2
-  },
-  {
-    id: 't3',
-    title: 'Telegram Channel Join',
-    titleBn: 'টেলিগ্রাম চ্যানেলে জয়েন করুন',
-    platform: 'Telegram',
-    instructions: 'Join our Telegram community channel and stay active for announcements.',
-    reward: 5,
-    link: 'https://telegram.org',
-    timerSec: 15,
-    minTier: 'Any',
-    verificationMode: 'timer',
-    proofLabel: '',
-    active: true,
-    order: 3
-  },
-  {
-    id: 't4',
-    title: 'App Download & Review',
-    titleBn: 'অ্যাপ ডাউনলোড ও রিভিউ দিন',
-    platform: 'App Store',
-    instructions: 'Visit the store page, review the app features, and wait until the timer completes.',
-    reward: 14,
-    link: 'https://play.google.com',
-    timerSec: 30,
-    minTier: 'Any',
-    verificationMode: 'timer',
-    proofLabel: '',
-    active: true,
-    order: 4
-  },
-  {
-    id: 't5',
-    title: 'Website Visit & Read Article',
-    titleBn: 'ওয়েবসাইট ভিজিট ও আর্টিকেল পড়ুন',
-    platform: 'Website',
-    instructions: 'Read through the sponsored article page until the countdown finishes.',
+    id: '3',
+    title: 'Digital Commerce Survey Check',
+    category: 'Commerce Check',
+    desc: 'Inspect featured merchant listing and complete verification.',
     reward: 12,
-    link: 'https://google.com',
-    timerSec: 25,
-    minTier: 'Any',
-    verificationMode: 'timer',
-    proofLabel: '',
-    active: true,
-    order: 5
+    timerSec: 8,
+    link: 'https://facebook.com',
+    linkLabel: 'Open Task Link'
+  },
+  {
+    id: '4',
+    title: 'Fintech Security Banner Review',
+    category: 'Compliance',
+    desc: 'Verify compliance notice display and confirm completion.',
+    reward: 13,
+    timerSec: 10,
+    link: 'https://example.com/compliance',
+    linkLabel: 'Open Task Link'
+  },
+  {
+    id: '5',
+    title: 'VIP Liquidity Node Ping',
+    category: 'VIP Verification',
+    desc: 'Execute priority daily verification check for high-tier members.',
+    reward: 25,
+    timerSec: 10,
+    link: 'https://example.com/vip-node',
+    linkLabel: 'Open Task Link'
   }
 ];
 
-// Supported platform labels for tasks
-const PLATFORM_OPTIONS = [
-  'YouTube',
-  'Facebook',
-  'Telegram',
-  'App Store',
-  'Website',
-  'Instagram',
-  'TikTok',
-  'Custom'
+const INITIAL_USERS = [
+  {
+    id: 'u1',
+    name: 'Rahim Ahmed',
+    email: 'rahim@kodatask.app',
+    phone: '01711223344',
+    referralCode: 'Rahim-4821',
+    referredBy: 'KODA777',
+    depositWallet: 1500,
+    earningsWallet: 125,
+    referralEarnings: 100,
+    package: 'Standard Pro',
+    status: 'Active',
+    completedTasks: {}
+  },
+  {
+    id: 'u2',
+    name: 'Karim Hasan',
+    email: 'karim@kodatask.app',
+    phone: '01822334455',
+    referralCode: 'Karim-9012',
+    referredBy: 'Rahim-4821',
+    depositWallet: 600,
+    earningsWallet: 40,
+    referralEarnings: 0,
+    package: 'Basic Starter',
+    status: 'Active',
+    completedTasks: {}
+  }
 ];
 
-// Rank mapping used to enforce minimum tier access on tasks
-const TIER_RANK = {
-  Any: 0,
-  'Basic Starter': 1,
-  'Standard Pro': 2,
-  'Premium Booster': 3,
-  'VIP Master Elite': 4
-};
+const INITIAL_DEPOSITS = [
+  {
+    id: 'd1',
+    uid: 'u1',
+    email: 'rahim@kodatask.app',
+    method: 'bKash',
+    amount: 1200,
+    trxId: 'BKS982341A',
+    senderPhone: '01711223344',
+    targetTier: 'Standard Pro — ৳1200',
+    status: 'Approved',
+    adminNote: 'Verified & credited',
+    createdAt: '2026-12-17 10:15:22 AM',
+    createdAtMs: Date.parse('2026-12-17 10:15:22 AM')
+  },
+  {
+    id: 'd2',
+    uid: 'u2',
+    email: 'karim@kodatask.app',
+    method: 'Nagad',
+    amount: 500,
+    trxId: 'NGD441209K',
+    senderPhone: '01822334455',
+    targetTier: 'Basic Starter — ৳500',
+    status: 'Pending Verification',
+    adminNote: '—',
+    createdAt: '2026-12-17 04:42:10 PM',
+    createdAtMs: Date.parse('2026-12-17 04:42:10 PM')
+  }
+];
 
-// Lightweight image compressor for Payment Screenshots (SS), PNG Gateways & Website Icon
-function compressImageFile(file, maxWidth = 720, quality = 0.78, preserveTransparency = false) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Failed to read file"));
-    reader.onload = (event) => {
-      const img = new Image();
-      img.onerror = () => reject(new Error("Invalid image file"));
-      img.onload = () => {
-        const scale = Math.min(1, maxWidth / img.width);
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        ctx.drawImage(img, 0, 0, w, h);
-        const mime = preserveTransparency ? "image/png" : "image/jpeg";
-        resolve(canvas.toDataURL(mime, quality));
-      };
-      img.src = event.target.result;
-    };
-    reader.readAsDataURL(file);
-  });
-}
+const INITIAL_WITHDRAWALS = [
+  {
+    id: 'w1',
+    uid: 'u1',
+    email: 'rahim@kodatask.app',
+    method: 'bKash',
+    amount: 150,
+    account: '01711223344',
+    status: 'Approved',
+    payoutTrxId: 'PAY-88A12F',
+    adminNote: 'Dispatched via bKash',
+    createdAt: '2026-12-17 11:30:05 AM',
+    createdAtMs: Date.parse('2026-12-17 11:30:05 AM')
+  }
+];
 
 export default function App() {
-  // Auth & User State
-  const [user, setUser] = useState(null);
-  const [userData, setUserData] = useState(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [loading, setLoading] = useState(true);
-
-  // Navigation & UI State
+  const [fbUser, setFbUser] = useState(null);
+  const [dbReady, setDbReady] = useState(false);
+  const [role, setRole] = useState('user'); // 'user' | 'admin'
   const [lang, setLang] = useState('en');
   const [activeTab, setActiveTab] = useState('dashboard');
   const [adminSubTab, setAdminSubTab] = useState('overview');
-  const [authMode, setAuthMode] = useState('login');
-  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [financeSubTab, setFinanceSubTab] = useState('deposits');
 
-  // Toast Notification (Replaces browser alert/confirm)
+  const [users, setUsers] = useState(INITIAL_USERS);
+  const [currentUserId, setCurrentUserId] = useState('u1');
+  const [packages, setPackages] = useState(INITIAL_PACKAGES);
+  const [tasks, setTasks] = useState(INITIAL_TASKS);
+  const [allDeposits, setAllDeposits] = useState(INITIAL_DEPOSITS);
+  const [allWithdrawals, setAllWithdrawals] = useState(INITIAL_WITHDRAWALS);
+
+  const [gateways, setGateways] = useState({
+    bkash: '01711223344',
+    nagad: '01822334455',
+    rocket: '01933445566',
+    binance: '294810375',
+    minWithdraw: 200,
+    specialReferral: 'KODA777',
+    siteLogo: '',
+    bkashIcon: '',
+    nagadIcon: '',
+    rocketIcon: ''
+  });
+
   const [toast, setToast] = useState(null);
-  const showToast = (message, type = 'info') => {
-    setToast({ message, type, id: Date.now() });
-  };
-  useEffect(() => {
-    if (!toast) return;
-    const tId = setTimeout(() => setToast(null), 4000);
-    return () => clearTimeout(tId);
-  }, [toast]);
+  const [nowTs, setNowTs] = useState(Date.now());
+  const confettiCanvasRef = useRef(null);
+  const particlesRef = useRef([]);
+  const animFrameRef = useRef(null);
 
-  // Auth Form Fields
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [signupReferralCode, setSignupReferralCode] = useState('');
-  const [authError, setAuthError] = useState('');
+  const [runningTaskId, setRunningTaskId] = useState(null);
+  const [runningTimeLeft, setRunningTimeLeft] = useState(0);
+  const [readyToClaimIds, setReadyToClaimIds] = useState({});
+  const [activeTaskModalId, setActiveTaskModalId] = useState(null);
+  const [claimedModalTask, setClaimedModalTask] = useState(null);
 
-  // Profile Editable Name
-  const [profileName, setProfileName] = useState('');
-
-  // Deposit Gateway + Mandatory Payment Screenshot (SS)
   const [depositMethod, setDepositMethod] = useState('bKash');
   const [depositAmount, setDepositAmount] = useState('');
   const [depositTrxId, setDepositTrxId] = useState('');
   const [senderPhone, setSenderPhone] = useState('');
   const [targetTier, setTargetTier] = useState('Direct Balance');
-  const [depositScreenshot, setDepositScreenshot] = useState('');
+  const [depositScreenshot, setDepositScreenshot] = useState(null);
   const [depositScreenshotName, setDepositScreenshotName] = useState('');
-  const [previewScreenshotModal, setPreviewScreenshotModal] = useState(null);
-  const [submittingDeposit, setSubmittingDeposit] = useState(false);
+  const [depositScreenshotError, setDepositScreenshotError] = useState(false);
 
-  // Withdrawal Gateway
   const [withdrawMethod, setWithdrawMethod] = useState('bKash');
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [withdrawAccount, setWithdrawAccount] = useState('');
-  const [submittingWithdraw, setSubmittingWithdraw] = useState(false);
 
-  // Payment Gateways & Custom PNG Logos (Synced with Firestore settings/gateways)
-  const [gateways, setGateways] = useState({
-    bkash: "01737966207",
-    nagad: "01737966207",
-    rocket: "01737966207",
-    binance: "KODA-PAY-USDT-ID",
-    bkashLogo: "",
-    nagadLogo: "",
-    rocketLogo: "",
-    minWithdraw: 100,
-    minDeposit: 200,
-    maxDeposit: 50000,
-    specialReferral: "KODA777"
-  });
+  const [refFilter, setRefFilter] = useState('all');
+  const [claimedRefMilestones, setClaimedRefMilestones] = useState({});
+  const [userSearchQuery, setUserSearchQuery] = useState('');
+  const [banReasonDrafts, setBanReasonDrafts] = useState({});
+  const [previewScreenshot, setPreviewScreenshot] = useState(null);
 
-  // Website Branding: Name, Subtitles, Icon/Favicon (Synced with Firestore settings/branding)
-  const [branding, setBranding] = useState({
-    siteName: "KODA Task",
-    siteSubtitleEn: "Membership-Based Task Platform",
-    siteSubtitleBn: "মেম্বারশিপ ভিত্তিক টাস্ক প্ল্যাটফর্ম",
-    siteIcon: "",
-    footerText: "Task-Based Earning Platform"
-  });
-
-  // Membership Packages (Synced with Firestore settings/packages)
-  const [packages, setPackages] = useState(DEFAULT_PACKAGES);
   const [newPkgName, setNewPkgName] = useState('');
   const [newPkgPrice, setNewPkgPrice] = useState('');
-  const [newPkgValidity, setNewPkgValidity] = useState('30 Days');
-  const [newPkgTasks, setNewPkgTasks] = useState('10');
-  const [newPkgPotential, setNewPkgPotential] = useState('300');
+  const [newPkgValidity, setNewPkgValidity] = useState('');
+  const [newPkgTasks, setNewPkgTasks] = useState('');
+  const [newPkgPotential, setNewPkgPotential] = useState('');
 
-  // Tasks & Full Admin Task Customizer (Synced with Firestore tasks collection)
-  const [tasks, setTasks] = useState(DEFAULT_TASKS);
-  const [editingTaskId, setEditingTaskId] = useState(null);
-  const [taskForm, setTaskForm] = useState({
-    title: '',
-    titleBn: '',
-    platform: 'YouTube',
-    instructions: '',
-    reward: '10',
-    link: '',
-    timerSec: '25',
-    minTier: 'Any',
-    verificationMode: 'timer',
-    proofLabel: 'Enter your username / proof',
-    active: true
-  });
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newTaskCategory, setNewTaskCategory] = useState('');
+  const [newTaskDesc, setNewTaskDesc] = useState('');
+  const [newTaskReward, setNewTaskReward] = useState('');
+  const [newTaskTimer, setNewTaskTimer] = useState('8');
+  const [newTaskLink, setNewTaskLink] = useState('');
 
-  // Firestore Collections
-  const [allDeposits, setAllDeposits] = useState([]);
-  const [allWithdrawals, setAllWithdrawals] = useState([]);
-  const [allUsers, setAllUsers] = useState([]);
-  const [myDeposits, setMyDeposits] = useState([]);
-  const [myWithdrawals, setMyWithdrawals] = useState([]);
-  const [completedTasks, setCompletedTasks] = useState({});
-  const [userSearchQuery, setUserSearchQuery] = useState('');
-  const [adminUserFolder, setAdminUserFolder] = useState('new');
-  const [financeFilterStatus, setFinanceFilterStatus] = useState('All');
+  const userData = users.find((u) => u.id === currentUserId) || users[0] || {};
+  const [profileName, setProfileName] = useState(userData?.name || 'Rahim Ahmed');
 
-  // Task Countdown Modal
-  const [selectedTask, setSelectedTask] = useState(null);
-  const [timer, setTimer] = useState(25);
-  const [timerActive, setTimerActive] = useState(false);
-  const [taskCompletedMsg, setTaskCompletedMsg] = useState('');
-  const [taskProofInput, setTaskProofInput] = useState('');
+  useEffect(() => {
+    if (userData?.name) {
+      setProfileName(userData.name);
+    }
+  }, [userData?.name]);
 
-  // Translations (English / Bengali)
   const t = {
     en: {
-      brand: "KODA Task",
-      subBrand: "Membership-Based Task Platform",
-      dashboard: "Dashboard",
-      tasks: "Tasks",
-      membership: "Memberships",
-      deposit: "Deposit",
-      withdraw: "Withdraw",
-      referral: "Referral",
-      history: "History",
-      profile: "Profile",
-      support: "Support",
-      adminPanel: "Admin Panel",
-      logout: "Logout",
-      login: "Sign In",
-      signup: "Sign Up",
-      depositWallet: "Deposit Wallet",
-      earningsWallet: "Earnings Wallet",
-      activePackage: "Active Package",
-      noPackage: "No Active Package"
+      brand: 'KODA Task',
+      subBrand: 'Membership-Based Task Platform',
+      dashboard: 'Dashboard',
+      tasks: 'Tasks',
+      membership: 'Memberships',
+      deposit: 'Deposit',
+      withdraw: 'Withdraw',
+      referral: 'Referral',
+      history: 'History',
+      adminPanel: 'Admin Panel',
+      depositWallet: 'Deposit Wallet',
+      earningsWallet: 'Main / Earnings Wallet',
+      activePackage: 'Active Membership',
+      noPackage: 'No Active Plan'
     },
     bn: {
-      brand: "KODA Task",
-      subBrand: "মেম্বারশিপ ভিত্তিক টাস্ক প্ল্যাটফর্ম",
-      dashboard: "ড্যাশবোর্ড",
-      tasks: "টাস্কসমূহ",
-      membership: "মেম্বারশিপ",
-      deposit: "ডিপোজিট",
-      withdraw: "উইথড্র",
-      referral: "রেফারেল",
-      history: "হিস্ট্রি",
-      profile: "প্রোফাইল",
-      support: "সাপোর্ট",
-      adminPanel: "অ্যাডমিন প্যানেল",
-      logout: "লগআউট",
-      login: "সাইন ইন",
-      signup: "রেজিস্ট্রেশন",
-      depositWallet: "ডিপোজিট ওয়ালেট",
-      earningsWallet: "আর্নিংস ওয়ালেট",
-      activePackage: "সক্রিয় প্যাকেজ",
-      noPackage: "কোনো প্যাকেজ নেই"
+      brand: 'KODA Task',
+      subBrand: 'মেম্বারশিপ-ভিত্তিক টাস্ক প্ল্যাটফর্ম',
+      dashboard: 'ড্যাশবোর্ড',
+      tasks: 'টাস্ক',
+      membership: 'মেম্বারশিপ',
+      deposit: 'ডিপোজিট',
+      withdraw: 'উইথড্র',
+      referral: 'রেফারেল',
+      history: 'হিস্ট্রি',
+      adminPanel: 'অ্যাডমিন প্যানেল',
+      depositWallet: 'ডিপোজিট ওয়ালেট',
+      earningsWallet: 'মেইন / আর্নিংস ওয়ালেট',
+      activePackage: 'অ্যাক্টিভ মেম্বারশিপ',
+      noPackage: 'কোনো প্ল্যান নেই'
     }
   };
 
-  // Auto-detect ?ref=CODE from URL on initial load
+  // One-time Firebase Auth Initialization (RULE 3)
   useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const refParam = params.get('ref');
-      if (refParam) {
-        setSignupReferralCode(refParam.trim());
-        setAuthMode('signup');
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error('Auth error:', err);
       }
-    } catch {
-      // Ignore URL parsing issues
-    }
+    };
+    initAuth();
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setFbUser(user);
+    });
+    return () => unsubscribe();
   }, []);
 
-  // Live update Browser Tab Title & Favicon whenever Website Name or Icon changes
+  // Firestore Real-Time Sync Listeners (RULE 1, 2, 3)
   useEffect(() => {
-    const titleName = branding.siteName?.trim() || "KODA Task";
-    const sub = branding.siteSubtitleEn?.trim() || "Membership-Based Task Platform";
-    document.title = `${titleName} - ${sub}`;
+    if (!fbUser) return;
 
-    if (branding.siteIcon) {
-      let link = document.querySelector("link[rel~='icon']");
-      if (!link) {
-        link = document.createElement("link");
-        link.rel = "icon";
-        document.head.appendChild(link);
-      }
-      link.href = branding.siteIcon;
-    }
-  }, [branding.siteName, branding.siteSubtitleEn, branding.siteIcon]);
-
-  // Live Firebase Subscriptions (Public Settings, Tasks & Authenticated User Data)
-  useEffect(() => {
-    const unsubGateways = onSnapshot(
-      doc(db, "settings", "gateways"),
-      (docSnap) => {
-        if (docSnap.exists()) {
-          setGateways(prev => ({ ...prev, ...docSnap.data() }));
-        }
-      },
-      (err) => console.error("Gateways listener error:", err)
+    const baseCol = (name) =>
+      collection(db, 'artifacts', appId, 'public', 'data', name);
+    const settingsDocRef = doc(
+      db,
+      'artifacts',
+      appId,
+      'public',
+      'data',
+      'settings',
+      'gateways'
     );
 
-    const unsubBranding = onSnapshot(
-      doc(db, "settings", "branding"),
-      (docSnap) => {
-        if (docSnap.exists()) {
-          setBranding(prev => ({ ...prev, ...docSnap.data() }));
+    const unsubUsers = onSnapshot(
+      baseCol('users'),
+      (snap) => {
+        if (snap.empty) {
+          INITIAL_USERS.forEach((u) => {
+            setDoc(doc(baseCol('users'), u.id), u).catch(() => {});
+          });
+        } else {
+          setUsers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
         }
+        setDbReady(true);
       },
-      (err) => console.error("Branding listener error:", err)
+      (err) => console.error('Users sync error:', err)
     );
 
     const unsubPackages = onSnapshot(
-      doc(db, "settings", "packages"),
-      (docSnap) => {
-        if (docSnap.exists() && Array.isArray(docSnap.data().list) && docSnap.data().list.length > 0) {
-          setPackages(docSnap.data().list);
+      baseCol('packages'),
+      (snap) => {
+        if (snap.empty) {
+          INITIAL_PACKAGES.forEach((p) => {
+            setDoc(doc(baseCol('packages'), p.id), p).catch(() => {});
+          });
+        } else {
+          const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          list.sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
+          setPackages(list);
         }
       },
-      (err) => console.error("Packages listener error:", err)
+      (err) => console.error('Packages sync error:', err)
     );
 
     const unsubTasks = onSnapshot(
-      collection(db, "tasks"),
+      baseCol('tasks'),
       (snap) => {
-        if (!snap.empty) {
-          const list = snap.docs
-            .map(d => ({ id: d.id, ...d.data() }))
-            .sort((a, b) => (a.order || 0) - (b.order || 0));
-          setTasks(list);
+        if (snap.empty) {
+          INITIAL_TASKS.forEach((tItem) => {
+            setDoc(doc(baseCol('tasks'), tItem.id), tItem).catch(() => {});
+          });
+        } else {
+          setTasks(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
         }
       },
-      (err) => console.error("Tasks listener error:", err)
+      (err) => console.error('Tasks sync error:', err)
     );
 
-    let unsubUserDoc = null;
-    let unsubMyDep = null;
-    let unsubMyWit = null;
-    let unsubAllDep = null;
-    let unsubAllWit = null;
-    let unsubAllUsr = null;
-
-    const cleanupDynamicListeners = () => {
-      if (unsubUserDoc) { unsubUserDoc(); unsubUserDoc = null; }
-      if (unsubMyDep) { unsubMyDep(); unsubMyDep = null; }
-      if (unsubMyWit) { unsubMyWit(); unsubMyWit = null; }
-      if (unsubAllDep) { unsubAllDep(); unsubAllDep = null; }
-      if (unsubAllWit) { unsubAllWit(); unsubAllWit = null; }
-      if (unsubAllUsr) { unsubAllUsr(); unsubAllUsr = null; }
-    };
-
-    const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => {
-      cleanupDynamicListeners();
-
-      try {
-        if (currentUser) {
-          const adminCheck = currentUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
-          setUser(currentUser);
-          setIsAdmin(adminCheck);
-
-          // Listen to all users for referral counting & admin user control
-          unsubAllUsr = onSnapshot(
-            collection(db, "users"),
-            (snap) => setAllUsers(snap.docs.map(d => ({ id: d.id, uid: d.id, ...d.data() }))),
-            (err) => console.error("Users listener error:", err)
-          );
-
-          // Admin gets live finance feeds across all users
-          if (adminCheck) {
-            unsubAllDep = onSnapshot(
-              collection(db, "deposits"),
-              (snap) => setAllDeposits(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
-              (err) => console.error("All deposits error:", err)
-            );
-            unsubAllWit = onSnapshot(
-              collection(db, "withdrawals"),
-              (snap) => setAllWithdrawals(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
-              (err) => console.error("All withdrawals error:", err)
-            );
-          }
-
-          // Load or initialize the user's Firestore profile
-          const userDocRef = doc(db, "users", currentUser.uid);
-          const userDocSnap = await getDoc(userDocRef);
-
-          if (userDocSnap.exists()) {
-            const data = userDocSnap.data();
-            if (data.status === 'Banned' && !adminCheck) {
-              showToast("Your account has been suspended by admin.", "error");
-              await signOut(auth);
-              setLoading(false);
-              return;
-            }
-            if (!data.referralCode || data.referralCode.startsWith("KODA")) {
-              const cleanName = (data.name || currentUser.displayName || "User").replace(/\s+/g, '');
-              const generatedCode = cleanName + "-" + Math.floor(1000 + Math.random() * 9000);
-              await updateDoc(userDocRef, { referralCode: generatedCode });
-              data.referralCode = generatedCode;
-            }
-            setUserData({ uid: currentUser.uid, ...data });
-            setProfileName(data.name || '');
-            setCompletedTasks(data.completedTasks || {});
-          } else {
-            const cleanName = (currentUser.displayName || "User").replace(/\s+/g, '');
-            const uniqueRefCode = cleanName + "-" + Math.floor(1000 + Math.random() * 9000);
-            const initialData = {
-              name: currentUser.displayName || (adminCheck ? "Admin" : "User"),
-              email: currentUser.email,
-              phone: "",
-              referralCode: uniqueRefCode,
-              referredBy: "",
-              depositWallet: 0,
-              earningsWallet: 0,
-              referralEarnings: 0,
-              package: null,
-              status: "Active",
-              completedTasks: {}
-            };
-            await setDoc(userDocRef, initialData);
-            setUserData({ uid: currentUser.uid, ...initialData });
-            setProfileName(initialData.name);
-            setCompletedTasks({});
-          }
-
-          // Subscribe to personal user profile changes
-          unsubUserDoc = onSnapshot(userDocRef, (docSnap) => {
-            if (docSnap.exists()) {
-              const uData = docSnap.data();
-              setUserData({ uid: currentUser.uid, ...uData });
-              setCompletedTasks(uData.completedTasks || {});
-            }
+    const unsubDeposits = onSnapshot(
+      baseCol('deposits'),
+      (snap) => {
+        if (snap.empty) {
+          INITIAL_DEPOSITS.forEach((d) => {
+            setDoc(doc(baseCol('deposits'), d.id), d).catch(() => {});
           });
-
-          // Subscribe to personal deposit history
-          const qDep = query(collection(db, "deposits"), where("uid", "==", currentUser.uid));
-          unsubMyDep = onSnapshot(qDep, (snap) => {
-            setMyDeposits(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-          });
-
-          // Subscribe to personal withdrawal history
-          const qWit = query(collection(db, "withdrawals"), where("uid", "==", currentUser.uid));
-          unsubMyWit = onSnapshot(qWit, (snap) => {
-            setMyWithdrawals(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-          });
-
-          setLoading(false);
         } else {
-          setUser(null);
-          setUserData(null);
-          setIsAdmin(false);
-          setMyDeposits([]);
-          setMyWithdrawals([]);
-          setAllDeposits([]);
-          setAllWithdrawals([]);
-          setAllUsers([]);
-          setCompletedTasks({});
-          setLoading(false);
+          setAllDeposits(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
         }
-      } catch (err) {
-        console.error("Auth sync error:", err);
-        setLoading(false);
-      }
-    });
+      },
+      (err) => console.error('Deposits sync error:', err)
+    );
+
+    const unsubWithdrawals = onSnapshot(
+      baseCol('withdrawals'),
+      (snap) => {
+        if (snap.empty) {
+          INITIAL_WITHDRAWALS.forEach((w) => {
+            setDoc(doc(baseCol('withdrawals'), w.id), w).catch(() => {});
+          });
+        } else {
+          setAllWithdrawals(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        }
+      },
+      (err) => console.error('Withdrawals sync error:', err)
+    );
+
+    const unsubGateways = onSnapshot(
+      settingsDocRef,
+      (snap) => {
+        if (snap.exists()) {
+          setGateways((prev) => ({ ...prev, ...snap.data() }));
+        } else {
+          setDoc(settingsDocRef, gateways).catch(() => {});
+        }
+      },
+      (err) => console.error('Gateways sync error:', err)
+    );
 
     return () => {
-      unsubGateways();
-      unsubBranding();
+      unsubUsers();
       unsubPackages();
       unsubTasks();
-      cleanupDynamicListeners();
-      unsubscribeAuth();
+      unsubDeposits();
+      unsubWithdrawals();
+      unsubGateways();
     };
-  }, []);
+  }, [fbUser]);
 
-  // Countdown Timer Effect for active task modal
-  useEffect(() => {
-    let interval = null;
-    if (timerActive && timer > 0) {
-      interval = setInterval(() => setTimer(prev => prev - 1), 1000);
-    } else if (timer === 0 && timerActive) {
-      setTimerActive(false);
-      setTaskCompletedMsg('Countdown complete! Click Collect Reward below.');
-    }
-    return () => clearInterval(interval);
-  }, [timerActive, timer]);
+  const syncDoc = (colName, id, data) => {
+    if (!fbUser) return;
+    setDoc(
+      doc(db, 'artifacts', appId, 'public', 'data', colName, String(id)),
+      data,
+      { merge: true }
+    ).catch((err) => console.error(`Sync ${colName} error:`, err));
+  };
 
-  // Provider PNG Logo Renderer (with clean fallback badge)
-  const renderProviderLogo = (method, sizeClass = "w-7 h-7", plain = false) => {
-    const key = `${method.toLowerCase()}Logo`;
-    const customUrl = gateways[key];
-    if (customUrl) {
-      return (
-        <img
-          src={customUrl}
-          alt={`${method} logo`}
-          className={`${sizeClass} object-contain shrink-0 ${plain ? '' : 'rounded-md bg-white/95 p-0.5 shadow-sm'}`}
-        />
-      );
-    }
-    const styleMap = {
-      bKash: { bg: "#E2136E", label: "bK" },
-      Nagad: { bg: "#F6921E", label: "Ng" },
-      Rocket: { bg: "#8C3494", label: "Rk" }
-    };
-    const st = styleMap[method] || { bg: "#2563EB", label: method.slice(0, 2) };
-    return (
-      <span
-        style={{ backgroundColor: st.bg }}
-        className={`${sizeClass} inline-flex items-center justify-center rounded-md text-white font-extrabold text-[10px] tracking-tight shadow-sm shrink-0`}
-      >
-        {st.label}
-      </span>
+  const removeDoc = (colName, id) => {
+    if (!fbUser) return;
+    deleteDoc(
+      doc(db, 'artifacts', appId, 'public', 'data', colName, String(id))
+    ).catch((err) => console.error(`Delete ${colName} error:`, err));
+  };
+
+  const updateCurrentUser = (patch) => {
+    setUsers((prev) =>
+      prev.map((u) => (u.id === currentUserId ? { ...u, ...patch } : u))
     );
+    syncDoc('users', currentUserId, patch);
   };
 
-  // Admin PNG Logo Upload Handler
-  const handleLogoFileUpload = async (providerKey, file) => {
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      showToast("Please select a valid PNG or image file.", "warning");
-      return;
-    }
-    try {
-      const dataUrl = await compressImageFile(file, 220, 0.9, true);
-      setGateways(prev => ({ ...prev, [`${providerKey}Logo`]: dataUrl }));
-      showToast(`${providerKey.toUpperCase()} PNG logo loaded! Click Save All Settings to publish.`, "success");
-    } catch (err) {
-      showToast("Could not process logo image: " + err.message, "error");
-    }
+  const notify = (msg, type = 'info') => {
+    setToast({ msg, type });
+    setTimeout(() => {
+      setToast((prev) => (prev && prev.msg === msg ? null : prev));
+    }, 3200);
   };
 
-  // Admin Website Icon Upload Handler
-  const handleSiteIconUpload = async (file) => {
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      showToast("Please select a valid PNG, JPG, or SVG icon image.", "warning");
-      return;
-    }
-    try {
-      const dataUrl = await compressImageFile(file, 180, 0.92, true);
-      setBranding(prev => ({ ...prev, siteIcon: dataUrl }));
-      showToast("Website icon loaded! Click Save Website Name & Icon to publish.", "success");
-    } catch (err) {
-      showToast("Could not process website icon: " + err.message, "error");
-    }
-  };
-
-  // Save Website Branding to Firestore
-  const handleSaveBranding = async () => {
-    if (!branding.siteName.trim()) {
-      showToast("Website name cannot be empty.", "warning");
-      return;
-    }
-    try {
-      await setDoc(doc(db, "settings", "branding"), branding, { merge: true });
-      showToast(`Website branding updated to "${branding.siteName}"!`, "success");
-    } catch (err) {
-      showToast("Error saving branding: " + err.message, "error");
-    }
-  };
-
-  // Save Gateways & PNG Logos to Firestore
-  const handleSaveGateways = async () => {
-    try {
-      await setDoc(doc(db, "settings", "gateways"), gateways, { merge: true });
-      showToast("Payment numbers, PNG logos & limits saved successfully!", "success");
-    } catch (err) {
-      showToast("Error saving gateways: " + err.message, "error");
-    }
-  };
-
-  // Save Packages (including daily task limits 5/10/18/30) to Firestore
-  const persistPackages = async (nextPackages, msg) => {
-    setPackages(nextPackages);
-    try {
-      await setDoc(doc(db, "settings", "packages"), { list: nextPackages });
-      if (msg) showToast(msg, "success");
-    } catch (err) {
-      showToast("Error syncing packages: " + err.message, "error");
-    }
-  };
-
-  // Deposit Payment Screenshot (SS) Upload Handler
-  const handleDepositScreenshotChange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      showToast("Please upload a valid image screenshot (PNG/JPG).", "warning");
-      return;
-    }
-    try {
-      const compressed = await compressImageFile(file, 760, 0.78, false);
-      setDepositScreenshot(compressed);
-      setDepositScreenshotName(file.name);
-      showToast("Payment screenshot attached successfully!", "success");
-    } catch (err) {
-      showToast("Failed to load screenshot: " + err.message, "error");
-    }
-  };
-
-  // Friendly Firebase Auth Error Translator
-  const getFriendlyErrorMessage = (code) => {
-    switch (code) {
-      case 'auth/invalid-credential':
-      case 'auth/wrong-password':
-      case 'auth/user-not-found':
-        return 'Incorrect email or password. Please try again.';
-      case 'auth/email-already-in-use':
-        return 'This email address is already registered. Please sign in instead.';
-      case 'auth/weak-password':
-        return 'Password should be at least 6 characters long.';
-      case 'auth/invalid-email':
-        return 'Please enter a valid email address.';
-      case 'auth/too-many-requests':
-        return 'Access temporarily blocked due to many failed attempts. Try again later.';
-      default:
-        return 'Authentication failed. Please check your details and try again.';
-    }
-  };
-
-  // Login Handler
-  const handleLogin = async (e) => {
-    e.preventDefault();
-    setAuthError('');
-    try {
-      await signInWithEmailAndPassword(auth, email.trim(), password);
-      setShowAuthModal(false);
-      setPassword('');
-      showToast("Signed in successfully!", "success");
-    } catch (err) {
-      setAuthError(getFriendlyErrorMessage(err.code));
-    }
-  };
-
-  // Signup Handler
-  const handleSignup = async (e) => {
-    e.preventDefault();
-    setAuthError('');
-    try {
-      const res = await createUserWithEmailAndPassword(auth, email.trim(), password);
-      const cleanName = (fullName.trim() || "User").replace(/\s+/g, '');
-      const uniqueRefCode = cleanName + "-" + Math.floor(1000 + Math.random() * 9000);
-      const newUserDoc = {
-        name: fullName.trim() || "User",
-        email: email.trim(),
-        phone: phone.trim(),
-        referralCode: uniqueRefCode,
-        referredBy: signupReferralCode.trim() || "",
-        depositWallet: 0,
-        earningsWallet: 0,
-        referralEarnings: 0,
-        package: null,
-        status: "Active",
-        completedTasks: {},
-        createdAtMs: Date.now()
-      };
-      await setDoc(doc(db, "users", res.user.uid), newUserDoc);
-      setUserData({ uid: res.user.uid, ...newUserDoc });
-      setProfileName(newUserDoc.name);
-      setShowAuthModal(false);
-      setPassword('');
-      showToast("Account created successfully!", "success");
-    } catch (err) {
-      setAuthError(getFriendlyErrorMessage(err.code));
-    }
-  };
-
-  // Logout Handler
-  const handleLogout = async () => {
-    try {
-      await signOut(auth);
-      setActiveTab('dashboard');
-      showToast("Logged out successfully.", "info");
-    } catch (err) {
-      showToast("Error logging out: " + err.message, "error");
-    }
-  };
-
-  // Daily Package Task Limit & 24h Cooldown Helpers
-  const activeUserPackage = useMemo(
-    () => packages.find(p => p.name === userData?.package) || null,
-    [packages, userData?.package]
-  );
-
-  const dailyTaskLimit = activeUserPackage ? Number(activeUserPackage.dailyTasks || 0) : 0;
-
-  const isTaskLocked = (taskId) => {
-    const lastCompleted = completedTasks?.[taskId];
-    if (!lastCompleted) return false;
-    return Date.now() - lastCompleted < 24 * 60 * 60 * 1000;
-  };
-
-  const getRemainingTime = (taskId) => {
-    const lastCompleted = completedTasks?.[taskId];
-    if (!lastCompleted) return "";
-    const diff = 24 * 60 * 60 * 1000 - (Date.now() - lastCompleted);
-    if (diff <= 0) return "";
-    const hours = Math.floor(diff / (1000 * 60 * 60));
-    const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-    return `Available in ${hours}h ${minutes}m`;
-  };
-
-  const tasksCompletedLast24h = useMemo(() => {
-    const now = Date.now();
-    const dayMs = 24 * 60 * 60 * 1000;
-    return Object.values(completedTasks || {}).filter(ts => typeof ts === 'number' && now - ts < dayMs).length;
-  }, [completedTasks]);
-
-  const remainingDailyQuota = Math.max(0, dailyTaskLimit - tasksCompletedLast24h);
-
-  const meetsTierRequirement = (minTier) => {
-    if (!minTier || minTier === 'Any') return true;
-    const userRank = TIER_RANK[userData?.package] || 0;
-    const requiredRank = TIER_RANK[minTier] || 0;
-    return userRank >= requiredRank;
-  };
-
-  // Start Task
-  const handleStartTask = (task) => {
-    if (!user || !userData) {
-      setShowAuthModal(true);
-      return;
-    }
-    if (!userData.package) {
-      showToast("Please activate a membership package first!", "warning");
-      setActiveTab('membership');
-      return;
-    }
-    if (!meetsTierRequirement(task.minTier)) {
-      showToast(`This task requires ${task.minTier} or higher membership.`, "warning");
-      setActiveTab('membership');
-      return;
-    }
-    if (dailyTaskLimit > 0 && tasksCompletedLast24h >= dailyTaskLimit) {
-      showToast(`Daily limit reached (${dailyTaskLimit}/${dailyTaskLimit} tasks for ${userData.package}). Upgrade or wait 24h.`, "warning");
-      return;
-    }
-    setSelectedTask(task);
-    setTimer(Number(task.timerSec) || 25);
-    setTimerActive(true);
-    setTaskCompletedMsg('');
-    setTaskProofInput('');
-  };
-
-  // Collect Task Reward
-  const handleCollectTaskReward = async () => {
-    if (!selectedTask || !user || !userData) return;
-    if (!userData.package) {
-      showToast("Active membership required to collect reward!", "warning");
-      setSelectedTask(null);
-      return;
-    }
-    if (selectedTask.verificationMode === 'proof' && !taskProofInput.trim()) {
-      showToast("Please enter the required verification proof before collecting.", "warning");
-      return;
-    }
-    if (dailyTaskLimit > 0 && tasksCompletedLast24h >= dailyTaskLimit) {
-      showToast(`Daily task limit (${dailyTaskLimit}) reached for your plan.`, "warning");
-      setSelectedTask(null);
-      return;
-    }
-
-    const rewardNum = Number(selectedTask.reward) || 0;
-    const newEarnings = (userData.earningsWallet || 0) + rewardNum;
-    const updatedCompleted = { ...(completedTasks || {}), [selectedTask.id]: Date.now() };
-
-    try {
-      await updateDoc(doc(db, "users", user.uid), {
-        earningsWallet: newEarnings,
-        completedTasks: updatedCompleted
-      });
-      setUserData(prev => ({ ...prev, earningsWallet: newEarnings, completedTasks: updatedCompleted }));
-      setCompletedTasks(updatedCompleted);
-      showToast(`Successfully collected ৳${rewardNum}!`, "success");
-      setSelectedTask(null);
-    } catch (err) {
-      showToast("Error collecting reward: " + err.message, "error");
-    }
-  };
-
-  // Admin Task Studio CRUD (Synced to Firestore "tasks" collection)
-  const resetTaskForm = () => {
-    setEditingTaskId(null);
-    setTaskForm({
-      title: '',
-      titleBn: '',
-      platform: 'YouTube',
-      instructions: '',
-      reward: '10',
-      link: '',
-      timerSec: '25',
-      minTier: 'Any',
-      verificationMode: 'timer',
-      proofLabel: 'Enter your username / proof',
-      active: true
-    });
-  };
-
-  const handleSaveAdminTask = async (e) => {
-    e.preventDefault();
-    if (!taskForm.title.trim() || !taskForm.reward) {
-      showToast("Task title and reward are required.", "warning");
-      return;
-    }
-
-    const payload = {
-      title: taskForm.title.trim(),
-      titleBn: taskForm.titleBn.trim() || taskForm.title.trim(),
-      platform: taskForm.platform,
-      instructions: taskForm.instructions.trim() || 'Visit the target link and wait until the timer completes.',
-      reward: Number(taskForm.reward) || 10,
-      link: taskForm.link.trim() || 'https://example.com',
-      timerSec: Math.max(3, Number(taskForm.timerSec) || 25),
-      minTier: taskForm.minTier,
-      verificationMode: taskForm.verificationMode,
-      proofLabel: taskForm.verificationMode === 'proof' ? (taskForm.proofLabel.trim() || 'Enter proof') : '',
-      active: Boolean(taskForm.active)
-    };
-
-    try {
-      if (editingTaskId) {
-        await setDoc(doc(db, "tasks", editingTaskId), payload, { merge: true });
-        showToast("Task updated successfully!", "success");
-        resetTaskForm();
-      } else {
-        const newOrder = tasks.length + 1;
-        await addDoc(collection(db, "tasks"), { order: newOrder, ...payload });
-        showToast("New task created!", "success");
-        resetTaskForm();
-      }
-    } catch (err) {
-      showToast("Error saving task: " + err.message, "error");
-    }
-  };
-
-  const handleDeleteAdminTask = async (taskId) => {
-    try {
-      await deleteDoc(doc(db, "tasks", taskId));
-      setTasks(prev => prev.filter(tk => tk.id !== taskId));
-      if (editingTaskId === taskId) resetTaskForm();
-      showToast("Task deleted.", "info");
-    } catch (err) {
-      showToast("Error deleting task: " + err.message, "error");
-    }
-  };
-
-  const handleToggleTaskActive = async (task) => {
-    const nextActive = task.active === false ? true : false;
-    try {
-      await setDoc(doc(db, "tasks", task.id), { active: nextActive }, { merge: true });
-      showToast(nextActive ? "Task resumed." : "Task paused.", "info");
-    } catch (err) {
-      showToast("Error toggling task: " + err.message, "error");
-    }
-  };
-
-  const handleDuplicateTask = async (task) => {
-    try {
-      const { id, ...rest } = task;
-      await addDoc(collection(db, "tasks"), {
-        ...rest,
-        title: `${task.title} (Copy)`,
-        order: tasks.length + 1
-      });
-      showToast("Task duplicated!", "success");
-    } catch (err) {
-      showToast("Error duplicating task: " + err.message, "error");
-    }
-  };
-
-  const handleMoveTask = async (index, direction) => {
-    const targetIdx = index + direction;
-    if (targetIdx < 0 || targetIdx >= tasks.length) return;
-    const next = [...tasks];
-    const [moved] = next.splice(index, 1);
-    next.splice(targetIdx, 0, moved);
-    const reordered = next.map((tk, i) => ({ ...tk, order: i + 1 }));
-    setTasks(reordered);
-    try {
-      await Promise.all(
-        reordered.map(tk => setDoc(doc(db, "tasks", tk.id), { order: tk.order }, { merge: true }))
-      );
-    } catch (err) {
-      console.error("Task reorder sync error:", err);
-    }
-  };
-
-  // Deposit Submit (Mandatory Payment SS)
-  const handleDepositSubmit = async (e) => {
-    e.preventDefault();
-    if (!user || !userData) {
-      setShowAuthModal(true);
-      return;
-    }
-    if (!depositAmount || !depositTrxId || !senderPhone) return;
-    const depMin = Number(gateways.minDeposit) || 200;
-    const depMax = Number(gateways.maxDeposit) || 50000;
-    if (Number(depositAmount) < depMin || Number(depositAmount) > depMax) {
-      showToast(`Deposit amount must be between ৳${depMin.toLocaleString()} and ৳${depMax.toLocaleString()}.`, "warning");
-      return;
-    }
-    if (!depositScreenshot) {
-      showToast("Please upload your Payment Screenshot (SS) before submitting.", "warning");
-      return;
-    }
-
-    setSubmittingDeposit(true);
-    try {
-      await addDoc(collection(db, "deposits"), {
-        uid: user.uid,
-        email: user.email,
-        method: depositMethod,
-        amount: Number(depositAmount),
-        trxId: depositTrxId.trim().toUpperCase(),
-        senderPhone: senderPhone.trim(),
-        screenshot: depositScreenshot,
-        targetTier: targetTier,
-        status: "Processing",
-        adminNote: "Awaiting verification",
-        createdAtMs: Date.now(),
-        timestamp: serverTimestamp()
-      });
-      setDepositAmount('');
-      setDepositTrxId('');
-      setSenderPhone('');
-      setDepositScreenshot('');
-      setDepositScreenshotName('');
-      showToast("Deposit & Payment SS submitted! Admin will verify soon.", "success");
-    } catch (err) {
-      showToast("Error submitting deposit: " + err.message, "error");
-    } finally {
-      setSubmittingDeposit(false);
-    }
-  };
-
-  // Withdrawal Submit
-  const handleWithdrawSubmit = async (e) => {
-    e.preventDefault();
-    if (!user || !userData) {
-      setShowAuthModal(true);
-      return;
-    }
-    if (!userData.package) {
-      showToast("You must activate a membership package to withdraw funds!", "warning");
-      setActiveTab('membership');
-      return;
-    }
-
-    const amount = Number(withdrawAmount);
-    const minW = Number(gateways.minWithdraw) || 100;
-    if (!amount || !withdrawAccount) return;
-
-    if (amount < minW) {
-      showToast(`Minimum withdrawal is ৳${minW}.`, "warning");
-      return;
-    }
-    if (amount > (userData.earningsWallet || 0)) {
-      showToast("Insufficient Earnings Wallet balance!", "error");
-      return;
-    }
-
-    setSubmittingWithdraw(true);
-    try {
-      await addDoc(collection(db, "withdrawals"), {
-        uid: user.uid,
-        email: user.email,
-        method: withdrawMethod,
-        amount: amount,
-        account: withdrawAccount.trim(),
-        status: "Processing",
-        payoutTrxId: "—",
-        adminNote: "Processing review",
-        createdAtMs: Date.now(),
-        timestamp: serverTimestamp()
-      });
-      const updatedEarnings = (userData.earningsWallet || 0) - amount;
-      await updateDoc(doc(db, "users", user.uid), { earningsWallet: updatedEarnings });
-      setUserData(prev => ({ ...prev, earningsWallet: updatedEarnings }));
-      setWithdrawAmount('');
-      setWithdrawAccount('');
-      showToast("Withdrawal request submitted successfully!", "success");
-    } catch (err) {
-      showToast("Error submitting withdrawal: " + err.message, "error");
-    } finally {
-      setSubmittingWithdraw(false);
-    }
-  };
-
-  // Buy Membership Package (+ Referral Bonus Logic)
-  const handleBuyPackage = async (pkg) => {
-    if (!user || !userData) {
-      setShowAuthModal(true);
-      return;
-    }
-
-    let finalPrice = Number(pkg.price);
-    const adminSpecRef = gateways.specialReferral || "KODA777";
-    if (userData.referredBy && userData.referredBy.toLowerCase() === adminSpecRef.toLowerCase()) {
-      finalPrice = Math.round(finalPrice * 0.9);
-    }
-
-    if ((userData.depositWallet || 0) < finalPrice) {
-      showToast(`Insufficient Deposit Wallet (৳${userData.depositWallet || 0}). Required ৳${finalPrice}. Please deposit first!`, "warning");
-      setActiveTab('deposit');
-      return;
-    }
-
-    try {
-      const newDeposit = (userData.depositWallet || 0) - finalPrice;
-      await updateDoc(doc(db, "users", user.uid), {
-        depositWallet: newDeposit,
-        package: pkg.name
-      });
-
-      // Credit referrer ৳50 if referred by an active member (not the admin promo code)
-      if (userData.referredBy && userData.referredBy.toLowerCase() !== adminSpecRef.toLowerCase()) {
-        const refUserObj = allUsers.find(
-          u => u.referralCode?.toLowerCase() === userData.referredBy.toLowerCase()
-        );
-        if (refUserObj && refUserObj.package && refUserObj.id !== user.uid) {
-          await updateDoc(doc(db, "users", refUserObj.id), {
-            earningsWallet: (refUserObj.earningsWallet || 0) + 50,
-            referralEarnings: (refUserObj.referralEarnings || 0) + 50
-          });
-        }
-      }
-
-      setUserData(prev => ({ ...prev, depositWallet: newDeposit, package: pkg.name }));
-      showToast(`Successfully activated ${pkg.name} (${pkg.dailyTasks} daily tasks) for ৳${finalPrice}!`, "success");
-    } catch (err) {
-      showToast("Error activating package: " + err.message, "error");
-    }
-  };
-
-  // Copy Helper
   const copyToClipboard = (text) => {
     if (navigator.clipboard) {
       navigator.clipboard.writeText(text).catch(() => {});
     }
-    showToast(`Copied: ${text}`, "success");
+    notify('Copied to clipboard: ' + text, 'success');
   };
 
-  // Timestamp, Serial Number & Status Helpers
-  const getRecordTimestampMs = (item) => {
-    if (typeof item?.createdAtMs === 'number') return item.createdAtMs;
-    if (item?.timestamp?.toMillis) return item.timestamp.toMillis();
-    if (typeof item?.timestamp?.seconds === 'number') return item.timestamp.seconds * 1000;
-    const idMatch = String(item?.id || '').match(/(\d{13})/);
-    if (idMatch) return Number(idMatch[1]);
-    return 0;
+  const isTaskLocked = (taskId) => {
+    const ts = userData?.completedTasks?.[taskId];
+    if (!ts) return false;
+    return nowTs - ts < 24 * 60 * 60 * 1000;
   };
 
-  const formatRecordDateTime = (item) => {
-    const ms = getRecordTimestampMs(item);
-    if (!ms) return 'Just now';
-    return new Date(ms).toLocaleString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true
-    });
+  const getTaskCooldownText = (taskId) => {
+    const ts = userData?.completedTasks?.[taskId];
+    if (!ts) return '';
+    const remainingMs = 24 * 60 * 60 * 1000 - (nowTs - ts);
+    if (remainingMs <= 0) return '';
+    const totalSec = Math.floor(remainingMs / 1000);
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
   };
 
-  const isProcessingStatus = (status) =>
-    status === 'Processing' || status === 'Pending Verification' || status === 'Pending';
+  // Live 1-second tick for 24h cooldown timers
+  useEffect(() => {
+    const interval = setInterval(() => setNowTs(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, []);
 
-  const orderedDeposits = useMemo(() => {
-    return [...allDeposits]
-      .sort((a, b) => getRecordTimestampMs(b) - getRecordTimestampMs(a))
-      .map((item, idx, arr) => ({ ...item, serialNo: arr.length - idx }));
-  }, [allDeposits]);
+  // All-sides Confetti Burst
+  const triggerConfetti = () => {
+    const canvas = confettiCanvasRef.current;
+    if (!canvas) return;
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    const colors = [
+      '#fbbf24',
+      '#34d399',
+      '#38bdf8',
+      '#f472b6',
+      '#a78bfa',
+      '#fb7185',
+      '#e2e8f0'
+    ];
+    const shapes = ['rect', 'circle', 'strip'];
+    const w = canvas.width;
+    const h = canvas.height;
+    const newParticles = [];
 
-  const orderedWithdrawals = useMemo(() => {
-    return [...allWithdrawals]
-      .sort((a, b) => getRecordTimestampMs(b) - getRecordTimestampMs(a))
-      .map((item, idx, arr) => ({ ...item, serialNo: arr.length - idx }));
-  }, [allWithdrawals]);
+    for (let i = 0; i < 160; i++) {
+      const originType = i % 5;
+      let x = w / 2;
+      let y = h / 2;
+      let vx = (Math.random() - 0.5) * 18;
+      let vy = (Math.random() - 0.5) * 18 - 4;
 
-  const orderedMyDeposits = useMemo(() => {
-    return [...myDeposits]
-      .sort((a, b) => getRecordTimestampMs(b) - getRecordTimestampMs(a))
-      .map((item, idx, arr) => ({ ...item, serialNo: arr.length - idx }));
-  }, [myDeposits]);
-
-  const orderedMyWithdrawals = useMemo(() => {
-    return [...myWithdrawals]
-      .sort((a, b) => getRecordTimestampMs(b) - getRecordTimestampMs(a))
-      .map((item, idx, arr) => ({ ...item, serialNo: arr.length - idx }));
-  }, [myWithdrawals]);
-
-  const filteredFinanceDeposits = orderedDeposits.filter(dep => {
-    if (financeFilterStatus === 'All') return true;
-    if (financeFilterStatus === 'Processing') return isProcessingStatus(dep.status);
-    return dep.status === financeFilterStatus;
-  });
-
-  const filteredFinanceWithdrawals = orderedWithdrawals.filter(wit => {
-    if (financeFilterStatus === 'All') return true;
-    if (financeFilterStatus === 'Processing') return isProcessingStatus(wit.status);
-    return wit.status === financeFilterStatus;
-  });
-
-  const pendingDepositsCount = allDeposits.filter(d => isProcessingStatus(d.status)).length;
-  const pendingWithdrawalsCount = allWithdrawals.filter(w => isProcessingStatus(w.status)).length;
-  const totalPendingFinance = pendingDepositsCount + pendingWithdrawalsCount;
-
-  // Admin Deposit Status Action (Approve / Processing / Reject)
-  const handleDepositStatusAction = async (dep, targetStatus) => {
-    if (dep.status === targetStatus) return;
-
-    const wasApproved = dep.status === 'Approved';
-    const willBeApproved = targetStatus === 'Approved';
-    const amountNum = Number(dep.amount) || 0;
-    const walletDelta = !wasApproved && willBeApproved ? amountNum : wasApproved && !willBeApproved ? -amountNum : 0;
-
-    const noteMap = {
-      Approved: 'Verified SS & credited',
-      Processing: 'Under admin processing',
-      Rejected: 'Rejected — invalid TrxID or SS'
-    };
-    const nextNote = noteMap[targetStatus] || '—';
-
-    try {
-      await updateDoc(doc(db, "deposits", dep.id), { status: targetStatus, adminNote: nextNote });
-      if (walletDelta !== 0 && dep.uid) {
-        const usrRef = doc(db, "users", dep.uid);
-        const usrSnap = await getDoc(usrRef);
-        if (usrSnap.exists()) {
-          const currentDep = usrSnap.data().depositWallet || 0;
-          await updateDoc(usrRef, { depositWallet: Math.max(0, currentDep + walletDelta) });
-        }
+      if (originType === 1) {
+        x = Math.random() * w;
+        y = -10;
+        vx = (Math.random() - 0.5) * 6;
+        vy = Math.random() * 8 + 4;
+      } else if (originType === 2) {
+        x = -10;
+        y = Math.random() * h;
+        vx = Math.random() * 14 + 4;
+        vy = (Math.random() - 0.5) * 10 - 3;
+      } else if (originType === 3) {
+        x = w + 10;
+        y = Math.random() * h;
+        vx = -(Math.random() * 14 + 4);
+        vy = (Math.random() - 0.5) * 10 - 3;
+      } else if (originType === 4) {
+        x = Math.random() * w;
+        y = h + 10;
+        vx = (Math.random() - 0.5) * 10;
+        vy = -(Math.random() * 15 + 7);
       }
-      showToast(
-        `Deposit #${dep.serialNo} → ${targetStatus}${
-          walletDelta > 0 ? ` (+৳${amountNum} credited)` : walletDelta < 0 ? ` (-৳${amountNum} reversed)` : ''
-        }`,
-        targetStatus === 'Approved' ? 'success' : targetStatus === 'Rejected' ? 'error' : 'info'
-      );
-    } catch (err) {
-      showToast("Error updating deposit: " + err.message, "error");
-    }
-  };
 
-  // Admin Withdrawal Status Action (Approve / Processing / Reject)
-  const handleWithdrawalStatusAction = async (wit, targetStatus, customTrxId = '', customNote = '') => {
-    if (wit.status === targetStatus && targetStatus !== 'Approved') return;
-
-    const wasRejected = wit.status === 'Rejected';
-    const willBeRejected = targetStatus === 'Rejected';
-    const amountNum = Number(wit.amount) || 0;
-    const refundDelta = !wasRejected && willBeRejected ? amountNum : wasRejected && !willBeRejected ? -amountNum : 0;
-
-    const resolvedTrxId =
-      targetStatus === 'Approved'
-        ? customTrxId.trim() || wit.payoutTrxId || `PAY-${Math.random().toString(36).substring(2, 8).toUpperCase()}`
-        : '—';
-
-    const resolvedNote =
-      customNote.trim() ||
-      (targetStatus === 'Approved'
-        ? `Dispatched via ${wit.method}`
-        : targetStatus === 'Processing'
-        ? 'Processing payout'
-        : 'Rejected & refunded to Earnings Wallet');
-
-    try {
-      await updateDoc(doc(db, "withdrawals", wit.id), {
-        status: targetStatus,
-        payoutTrxId: resolvedTrxId,
-        adminNote: resolvedNote
+      newParticles.push({
+        x,
+        y,
+        vx,
+        vy,
+        size: Math.random() * 7 + 4,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        shape: shapes[Math.floor(Math.random() * shapes.length)],
+        rotation: Math.random() * 360,
+        vRot: (Math.random() - 0.5) * 14,
+        life: 1,
+        decay: Math.random() * 0.008 + 0.005
       });
-      if (refundDelta !== 0 && wit.uid) {
-        const usrRef = doc(db, "users", wit.uid);
-        const usrSnap = await getDoc(usrRef);
-        if (usrSnap.exists()) {
-          const currentEarn = usrSnap.data().earningsWallet || 0;
-          await updateDoc(usrRef, { earningsWallet: Math.max(0, currentEarn + refundDelta) });
+    }
+
+    particlesRef.current = [...particlesRef.current, ...newParticles];
+
+    if (!animFrameRef.current) {
+      const animate = () => {
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        particlesRef.current = particlesRef.current.filter((p) => p.life > 0);
+
+        for (const p of particlesRef.current) {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.28;
+          p.vx *= 0.99;
+          p.rotation += p.vRot;
+          p.life -= p.decay;
+
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate((p.rotation * Math.PI) / 180);
+          ctx.globalAlpha = Math.max(0, p.life);
+          ctx.fillStyle = p.color;
+
+          if (p.shape === 'circle') {
+            ctx.beginPath();
+            ctx.arc(0, 0, p.size / 2, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (p.shape === 'strip') {
+            ctx.fillRect(-p.size, -p.size / 4, p.size * 2, p.size / 2);
+          } else {
+            ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.7);
+          }
+          ctx.restore();
         }
-      }
-      showToast(
-        `Withdrawal #${wit.serialNo} → ${targetStatus}${refundDelta > 0 ? ' (refunded)' : ''}`,
-        targetStatus === 'Approved' ? 'success' : targetStatus === 'Rejected' ? 'error' : 'info'
-      );
-    } catch (err) {
-      showToast("Error updating withdrawal: " + err.message, "error");
+
+        if (particlesRef.current.length > 0) {
+          animFrameRef.current = requestAnimationFrame(animate);
+        } else {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          animFrameRef.current = null;
+        }
+      };
+      animFrameRef.current = requestAnimationFrame(animate);
     }
   };
 
-  const filteredUsers = allUsers.filter(u =>
-    u.name?.toLowerCase().includes(userSearchQuery.toLowerCase()) ||
-    u.email?.toLowerCase().includes(userSearchQuery.toLowerCase()) ||
-    u.phone?.includes(userSearchQuery) ||
-    u.referralCode?.toLowerCase().includes(userSearchQuery.toLowerCase())
+  // Countdown effect
+  useEffect(() => {
+    if (!runningTaskId) return;
+    if (runningTimeLeft <= 0) {
+      setReadyToClaimIds((prev) => ({ ...prev, [runningTaskId]: true }));
+      setRunningTaskId(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setRunningTimeLeft((prev) => prev - 1);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [runningTaskId, runningTimeLeft]);
+
+  // Membership daily task & earning cap calculations
+  const activePkg = packages.find((p) => p.name === userData?.package) || null;
+  const maxDailyTasks = activePkg ? Number(activePkg.dailyTasks || 5) : tasks.length;
+  const completedTodayCount = tasks.filter((task) => isTaskLocked(task.id)).length;
+  const progressPercent =
+    maxDailyTasks > 0
+      ? Math.min(100, Math.round((completedTodayCount / maxDailyTasks) * 100))
+      : 0;
+  const taskLimitReached = Boolean(
+    activePkg && completedTodayCount >= maxDailyTasks
   );
 
-  // User folders: accounts without a signup timestamp (created before this update) live in "Old Users".
-  // Every account created from now on gets createdAtMs and shows up in "New Users".
-  // An admin can also move any user manually (stored in the userFolder field).
-  const getUserFolder = (u) => {
-    if (u?.userFolder === 'old' || u?.userFolder === 'new') return u.userFolder;
-    return typeof u?.createdAtMs === 'number' ? 'new' : 'old';
+  const handleStartTask = (task) => {
+    if (!userData?.package) {
+      notify('Please activate a membership package first!', 'error');
+      setActiveTab('membership');
+      return;
+    }
+    if (isTaskLocked(task.id)) {
+      const rem = getTaskCooldownText(task.id);
+      notify(
+        `This task is locked! You can do it again in ${rem || '24h'}.`,
+        'error'
+      );
+      return;
+    }
+    if (readyToClaimIds[task.id]) {
+      setActiveTaskModalId(task.id);
+      return;
+    }
+    if (taskLimitReached) {
+      notify(
+        `Daily task limit reached (${maxDailyTasks}/${maxDailyTasks} tasks for ${userData.package}).`,
+        'error'
+      );
+      return;
+    }
+    if (runningTaskId && runningTaskId !== task.id) {
+      notify('Please wait for your current task countdown to finish.', 'info');
+      setActiveTaskModalId(runningTaskId);
+      return;
+    }
+    setClaimedModalTask(null);
+    setRunningTaskId(task.id);
+    setRunningTimeLeft(task.timerSec || 8);
+    setActiveTaskModalId(task.id);
   };
-  const oldUsersCount = allUsers.filter(u => getUserFolder(u) === 'old').length;
-  const newUsersCount = allUsers.filter(u => getUserFolder(u) === 'new').length;
-  const folderUsers = filteredUsers
-    .filter(u => getUserFolder(u) === adminUserFolder)
-    .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
 
-  const visibleTasks = tasks.filter(tk => tk.active !== false);
-  const myReferralCodeDisplay = userData?.referralCode || "N/A";
-  const myReferralCount = allUsers.filter(
-    u => u.referredBy?.toLowerCase() === myReferralCodeDisplay.toLowerCase()
+  const handleClaimTask = (task) => {
+    if (isTaskLocked(task.id)) {
+      triggerConfetti();
+      notify('Reward already claimed! Enjoy the confetti 🎉', 'success');
+      return;
+    }
+
+    const pkg = packages.find((p) => p.name === userData?.package);
+    const taskCap = pkg ? Number(pkg.dailyTasks || 5) : tasks.length;
+    const earningCap = pkg ? Number(pkg.dailyPotential || 100) : Infinity;
+
+    const currentCompleted = tasks.filter((tItem) => isTaskLocked(tItem.id)).length;
+    if (currentCompleted >= taskCap) {
+      notify(
+        `Daily task limit reached for ${userData?.package} (${taskCap} tasks).`,
+        'error'
+      );
+      return;
+    }
+
+    const currentEarnedToday = tasks.reduce(
+      (sum, tItem) => (isTaskLocked(tItem.id) ? sum + Number(tItem.reward || 0) : sum),
+      0
+    );
+    const remainingCap = Math.max(0, earningCap - currentEarnedToday);
+    const creditedAmount = Number(
+      Math.min(Number(task.reward || 0), remainingCap).toFixed(2)
+    );
+
+    const newEarnings = Number(
+      ((userData.earningsWallet || 0) + creditedAmount).toFixed(2)
+    );
+    const newCompleted = {
+      ...(userData.completedTasks || {}),
+      [task.id]: Date.now()
+    };
+    updateCurrentUser({
+      earningsWallet: newEarnings,
+      completedTasks: newCompleted
+    });
+    setReadyToClaimIds((prev) => {
+      const next = { ...prev };
+      delete next[task.id];
+      return next;
+    });
+    setClaimedModalTask({ task, creditedAmount });
+    triggerConfetti();
+
+    if (creditedAmount <= 0) {
+      notify(
+        `Daily earning limit (৳${earningCap}) reached for ${userData?.package}. Task marked Done, no extra taka added.`,
+        'info'
+      );
+    } else if (creditedAmount < Number(task.reward || 0)) {
+      notify(
+        `+৳${creditedAmount.toFixed(2)} added (capped at ৳${earningCap} daily limit for ${userData?.package})!`,
+        'success'
+      );
+    } else {
+      notify(
+        `+৳${creditedAmount.toFixed(2)} credited to your Earnings Wallet!`,
+        'success'
+      );
+    }
+  };
+
+  const handleDepositSubmit = (e) => {
+    e.preventDefault();
+    if (!depositAmount || !depositTrxId || !senderPhone) return;
+    if (!depositScreenshot) {
+      setDepositScreenshotError(true);
+      notify('Please upload a Payment Screenshot Proof before submitting!', 'error');
+      return;
+    }
+    setDepositScreenshotError(false);
+    const nowFormatted = new Date().toLocaleString('en-US', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true
+    });
+    const newDep = {
+      id: 'd' + Date.now(),
+      uid: userData.id,
+      email: userData.email,
+      method: depositMethod,
+      amount: Number(depositAmount),
+      trxId: depositTrxId.toUpperCase(),
+      senderPhone,
+      targetTier,
+      screenshotName: depositScreenshotName || '',
+      screenshotData: depositScreenshot || '',
+      status: 'Pending Verification',
+      adminNote: '—',
+      createdAt: nowFormatted,
+      createdAtMs: Date.now()
+    };
+    setAllDeposits((prev) => [newDep, ...prev]);
+    syncDoc('deposits', newDep.id, newDep);
+    setDepositAmount('');
+    setDepositTrxId('');
+    setSenderPhone('');
+    setDepositScreenshot(null);
+    setDepositScreenshotName('');
+    setDepositScreenshotError(false);
+    notify('Deposit reference submitted! Approve it in Admin Panel → Finance.', 'success');
+  };
+
+  const handleDepositFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setDepositScreenshotName(file.name);
+    setDepositScreenshotError(false);
+    const reader = new FileReader();
+    reader.onload = () => setDepositScreenshot(reader.result);
+    reader.readAsDataURL(file);
+  };
+
+  const handleWithdrawSubmit = (e) => {
+    e.preventDefault();
+    if (!userData?.package) {
+      notify('You must activate a membership package to withdraw funds!', 'error');
+      setActiveTab('membership');
+      return;
+    }
+    const amount = Number(withdrawAmount);
+    const minW = Number(gateways.minWithdraw) || 100;
+    if (!amount || !withdrawAccount) return;
+    if (amount < minW) {
+      notify(`Minimum withdrawal is ৳${minW}.`, 'error');
+      return;
+    }
+    if (amount > (userData?.earningsWallet || 0)) {
+      notify('Insufficient earnings balance!', 'error');
+      return;
+    }
+    const nowFormatted = new Date().toLocaleString('en-US', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true
+    });
+    const newWit = {
+      id: 'w' + Date.now(),
+      uid: userData.id,
+      email: userData.email,
+      method: withdrawMethod,
+      amount,
+      account: withdrawAccount,
+      status: 'Pending',
+      payoutTrxId: '—',
+      adminNote: 'Pending review',
+      createdAt: nowFormatted,
+      createdAtMs: Date.now()
+    };
+    setAllWithdrawals((prev) => [newWit, ...prev]);
+    syncDoc('withdrawals', newWit.id, newWit);
+    updateCurrentUser({
+      earningsWallet: Number(((userData.earningsWallet || 0) - amount).toFixed(2))
+    });
+    setWithdrawAmount('');
+    setWithdrawAccount('');
+    notify('Withdrawal request submitted! Approve it in Admin Panel → Finance.', 'success');
+  };
+
+  const handleBuyPackage = (pkg) => {
+    const adminSpecRef = gateways.specialReferral || 'KODA777';
+    const hasDiscount =
+      userData?.referredBy &&
+      userData.referredBy.toLowerCase() === adminSpecRef.toLowerCase();
+    const finalPrice = hasDiscount ? Math.round(pkg.price * 0.9) : pkg.price;
+
+    if ((userData?.depositWallet || 0) < finalPrice) {
+      notify(
+        `Insufficient deposit balance (৳${userData.depositWallet}). Need ৳${finalPrice}!`,
+        'error'
+      );
+      setActiveTab('deposit');
+      return;
+    }
+    updateCurrentUser({
+      depositWallet: userData.depositWallet - finalPrice,
+      package: pkg.name
+    });
+    notify(`Successfully activated ${pkg.name} for ৳${finalPrice}!`, 'success');
+  };
+
+  const myDeposits = allDeposits.filter((d) => d.uid === userData?.id);
+  const myWithdrawals = allWithdrawals.filter((w) => w.uid === userData?.id);
+  const pendingDepositsCount = allDeposits.filter(
+    (d) => d.status === 'Pending Verification' || d.status === 'Pending'
   ).length;
-  const adminSpecRefPlaceholder = gateways.specialReferral || "KODA777";
-  const siteOrigin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'https://kodatask.app';
+  const pendingWithdrawalsCount = allWithdrawals.filter(
+    (w) => w.status === 'Pending'
+  ).length;
+  const totalPendingFinance = pendingDepositsCount + pendingWithdrawalsCount;
+
+  const sortedDeposits = [...allDeposits].sort(
+    (a, b) =>
+      (b.createdAtMs || Date.parse(b.createdAt) || 0) -
+      (a.createdAtMs || Date.parse(a.createdAt) || 0)
+  );
+  const sortedWithdrawals = [...allWithdrawals].sort(
+    (a, b) =>
+      (b.createdAtMs || Date.parse(b.createdAt) || 0) -
+      (a.createdAtMs || Date.parse(a.createdAt) || 0)
+  );
+
+  const filteredUsers = users.filter(
+    (u) =>
+      u.name?.toLowerCase().includes(userSearchQuery.toLowerCase()) ||
+      u.email?.toLowerCase().includes(userSearchQuery.toLowerCase()) ||
+      u.phone?.includes(userSearchQuery) ||
+      u.referralCode?.toLowerCase().includes(userSearchQuery.toLowerCase())
+  );
+
+  const myReferralCodeDisplay = userData?.referralCode || 'User-1234';
+  const myInvitedUsers = users.filter(
+    (u) => u.referredBy?.toLowerCase() === myReferralCodeDisplay.toLowerCase()
+  );
+  const myReferralCount = myInvitedUsers.length;
+  const myActiveReferralCount = myInvitedUsers.filter((u) => Boolean(u.package)).length;
+  const myInactiveReferralCount = Math.max(0, myReferralCount - myActiveReferralCount);
+  const directInviteLink = `https://koda-task-bd.vercel.app/register?ref=${myReferralCodeDisplay}`;
+
+  const activeTaskModal = tasks.find((tItem) => tItem.id === activeTaskModalId) || null;
+  const activeTaskIsRunning = activeTaskModal && runningTaskId === activeTaskModal.id;
+  const activeTaskIsDone = activeTaskModal && isTaskLocked(activeTaskModal.id);
 
   const tabs = [
     { id: 'dashboard', label: t[lang].dashboard },
@@ -1370,2853 +963,3063 @@ export default function App() {
     { id: 'history', label: t[lang].history }
   ];
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center text-white font-sans">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
-          <p className="text-sm text-slate-300">Loading {branding.siteName || t[lang].brand}...</p>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans flex flex-col justify-between w-full overflow-x-hidden">
-      {/* Toast Notification */}
-      {toast && (
-        <div className="fixed bottom-5 right-5 z-[100] max-w-sm">
-          <div
-            className={`px-4 py-3 rounded-xl shadow-2xl border text-xs font-semibold flex items-center gap-2 ${
-              toast.type === 'success'
-                ? 'bg-emerald-950/95 border-emerald-600 text-emerald-200'
-                : toast.type === 'error'
-                ? 'bg-red-950/95 border-red-600 text-red-200'
-                : toast.type === 'warning'
-                ? 'bg-amber-950/95 border-amber-600 text-amber-200'
-                : 'bg-slate-900/95 border-blue-600 text-blue-200'
-            }`}
-          >
-            <span>
-              {toast.type === 'success' ? '✅' : toast.type === 'error' ? '❌' : toast.type === 'warning' ? '⚠️' : 'ℹ️'}
-            </span>
-            <span>{toast.message}</span>
+  const renderDailyVerificationTasks = () => (
+    <div className="space-y-4">
+      <div className="bg-[#0d1526] border border-slate-800/80 rounded-2xl p-5 md:p-6 shadow-xl">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
+          <div>
+            <h2 className="text-lg md:text-xl font-bold text-white tracking-tight">
+              Daily Verification Tasks
+            </h2>
+            <p className="text-xs text-slate-400 mt-1">
+              Start any task to run the countdown timer, visit the task link if needed, and claim instant Main Wallet rewards.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="px-4 py-1.5 rounded-full bg-amber-950/60 border border-amber-500/40 text-amber-300 text-xs font-bold whitespace-nowrap">
+              Today: {completedTodayCount} / {maxDailyTasks} Completed
+            </div>
           </div>
         </div>
-      )}
+        <div className="w-full h-1.5 bg-slate-900/90 rounded-full overflow-hidden">
+          <div
+            className="h-full bg-gradient-to-r from-amber-400 via-amber-500 to-emerald-400 rounded-full transition-all duration-500"
+            style={{ width: `${progressPercent}%` }}
+          />
+        </div>
+      </div>
 
-      <div className="w-full">
-        {/* Top Header */}
-        <header className="bg-slate-900/95 backdrop-blur border-b border-slate-800 px-3 md:px-8 py-3 sticky top-0 z-50 w-full">
-          <div className="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-3 w-full">
-            <div className="flex items-center justify-between w-full md:w-auto">
-              <div
-                onClick={() => setActiveTab('dashboard')}
-                className="flex items-center gap-2.5 cursor-pointer"
-              >
-                {branding.siteIcon ? (
-                  <img
-                    src={branding.siteIcon}
-                    alt={branding.siteName}
-                    className="w-9 h-9 rounded-xl object-contain bg-slate-800/80 border border-slate-700 p-1 shadow shrink-0"
-                  />
-                ) : (
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white font-extrabold text-sm shadow shrink-0">
-                    {(branding.siteName || 'K').charAt(0).toUpperCase()}
-                  </div>
-                )}
-                <div>
-                  <h1 className="text-lg md:text-xl font-bold text-blue-400 tracking-wide leading-tight">
-                    {branding.siteName || t[lang].brand}
-                  </h1>
-                  <p className="text-[10px] text-slate-400">
-                    {lang === 'bn'
-                      ? branding.siteSubtitleBn || t.bn.subBrand
-                      : branding.siteSubtitleEn || t.en.subBrand}
-                  </p>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {tasks.map((task) => {
+          const isDone = isTaskLocked(task.id);
+          const cooldownText = getTaskCooldownText(task.id);
+          const isRunning = runningTaskId === task.id;
+          const isReady = Boolean(readyToClaimIds[task.id]);
+
+          return (
+            <div
+              key={task.id}
+              className="bg-[#0d1526] border border-slate-800/80 rounded-2xl p-5 flex items-center justify-between gap-4 hover:border-slate-700 transition shadow-lg"
+            >
+              <div className="space-y-2 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm md:text-base font-bold text-white truncate">
+                    {task.title}
+                  </h3>
+                  <span className="px-2.5 py-0.5 rounded-full bg-slate-800/90 border border-slate-700 text-[10px] font-semibold text-slate-300 whitespace-nowrap">
+                    {task.category || 'Verification'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400 line-clamp-2">
+                  {task.desc || 'Complete the verification timer and claim your reward.'}
+                </p>
+                <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
+                  <span className="font-bold text-emerald-400 font-mono">
+                    +৳{Number(task.reward).toFixed(2)}
+                  </span>
+                  <span className="text-slate-600">•</span>
+                  <span className="text-amber-400 font-semibold">
+                    ⏱ {task.timerSec}s
+                  </span>
+                  <span className="text-slate-600">•</span>
+                  <a
+                    href={task.link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1 rounded-lg bg-sky-950/60 border border-sky-500/40 text-sky-300 hover:bg-sky-900/60 text-[11px] font-semibold transition"
+                  >
+                    ↗ {task.linkLabel || 'Open Task Link'}
+                  </a>
                 </div>
               </div>
-
-              {/* Mobile Right Controls */}
-              <div className="flex items-center space-x-2 md:hidden">
-                <button
-                  onClick={() => setLang(lang === 'en' ? 'bn' : 'en')}
-                  className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-xs rounded font-semibold border border-slate-700"
-                >
-                  {lang === 'en' ? 'বাংলা' : 'EN'}
-                </button>
-                {user ? (
+              <div className="shrink-0 flex flex-col items-end gap-1">
+                {isDone ? (
+                  <>
+                    <button
+                      disabled
+                      className="px-4 py-2.5 rounded-xl bg-amber-900/40 border border-amber-500/40 text-amber-300/80 text-xs font-bold whitespace-nowrap cursor-not-allowed"
+                    >
+                      🔒 Done
+                    </button>
+                    {cooldownText && (
+                      <span className="text-[10px] font-mono text-amber-400/90 tracking-wide">
+                        ⏳ {cooldownText}
+                      </span>
+                    )}
+                  </>
+                ) : isReady ? (
                   <button
-                    onClick={() => setActiveTab('profile')}
-                    className="p-1.5 bg-slate-800 hover:bg-slate-700 rounded-full border border-slate-700"
+                    onClick={() => setActiveTaskModalId(task.id)}
+                    className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold whitespace-nowrap shadow-lg shadow-emerald-900/40 transition active:scale-95"
                   >
-                    👤
+                    🎉 Claim
+                  </button>
+                ) : isRunning ? (
+                  <button
+                    onClick={() => setActiveTaskModalId(task.id)}
+                    className="px-4 py-2.5 rounded-xl bg-amber-950/80 border border-amber-500/50 text-amber-300 text-xs font-bold font-mono whitespace-nowrap"
+                  >
+                    {runningTimeLeft}s...
                   </button>
                 ) : (
                   <button
-                    onClick={() => setShowAuthModal(true)}
-                    className="px-3 py-1 bg-blue-600 text-xs font-semibold rounded-lg text-white"
+                    onClick={() => handleStartTask(task)}
+                    className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 text-xs font-extrabold whitespace-nowrap shadow-lg shadow-amber-900/20 transition active:scale-95"
                   >
-                    {t[lang].login}
+                    ▶ Start
                   </button>
                 )}
               </div>
             </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 
-            {/* Navigation Tabs */}
-            <nav className="flex items-center space-x-1 md:space-x-2 overflow-x-auto w-full md:w-auto pb-1 md:pb-0 flex-nowrap md:flex-wrap justify-start md:justify-center">
-              {tabs.map(tab => {
-                const isActive = activeTab === tab.id;
+  return (
+    <div className="min-h-screen bg-[#060b16] text-slate-100 font-sans flex flex-col justify-between relative overflow-x-hidden">
+      {/* Fullscreen Confetti Canvas */}
+      <canvas
+        ref={confettiCanvasRef}
+        className="fixed inset-0 pointer-events-none z-[100]"
+      />
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          className={`fixed bottom-5 right-5 z-[110] px-4 py-3 rounded-xl text-xs font-semibold shadow-2xl border transition ${
+            toast.type === 'error'
+              ? 'bg-red-950/95 border-red-500/50 text-red-200'
+              : toast.type === 'success'
+              ? 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200'
+              : 'bg-slate-900/95 border-slate-700 text-slate-200'
+          }`}
+        >
+          {toast.msg}
+        </div>
+      )}
+
+      <div>
+        {/* Top Header */}
+        <header className="bg-[#0d1526]/95 backdrop-blur border-b border-slate-800/80 sticky top-0 z-40">
+          <div className="max-w-7xl mx-auto px-3 md:px-6 py-3 flex flex-col md:flex-row justify-between items-center gap-3">
+            <div className="flex items-center justify-between w-full md:w-auto gap-4">
+              <div className="flex items-center gap-2.5">
+                {gateways.siteLogo && (
+                  <img
+                    src={gateways.siteLogo}
+                    alt="Website Logo"
+                    className="w-9 h-9 rounded-xl object-contain bg-slate-900/90 border border-slate-700/70 p-1 shrink-0"
+                  />
+                )}
+                <div>
+                  <h1 className="text-lg md:text-xl font-extrabold text-blue-400 tracking-wide leading-tight">
+                    {t[lang].brand}
+                  </h1>
+                  <p className="text-[10px] text-slate-400">{t[lang].subBrand}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 md:hidden">
+                <button
+                  onClick={() => setLang(lang === 'en' ? 'bn' : 'en')}
+                  className="px-2.5 py-1 bg-slate-800 text-xs rounded font-semibold border border-slate-700"
+                >
+                  {lang === 'en' ? 'বাংলা' : 'EN'}
+                </button>
+                <button
+                  onClick={() => {
+                    setRole('user');
+                    setActiveTab('profile');
+                  }}
+                  className="p-1.5 bg-slate-800 rounded-full border border-slate-700 text-xs"
+                >
+                  👤
+                </button>
+              </div>
+            </div>
+
+            <nav className="flex items-center gap-1 md:gap-2 overflow-x-auto w-full md:w-auto pb-1 md:pb-0 flex-nowrap md:flex-wrap justify-start md:justify-center">
+              {tabs.map((tab) => {
+                const isActive = role === 'user' && activeTab === tab.id;
                 return (
                   <button
                     key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`px-2.5 md:px-3 py-2 text-xs md:text-sm font-medium transition whitespace-nowrap rounded-lg ${
+                    onClick={() => {
+                      setRole('user');
+                      setActiveTab(tab.id);
+                    }}
+                    className={`px-2.5 md:px-3 py-1.5 md:py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
                       isActive
-                        ? 'bg-slate-800 text-emerald-400 font-semibold border border-emerald-500/30'
-                        : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+                        ? 'bg-slate-800 text-emerald-400 border border-emerald-500/30'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
                     }`}
                   >
                     {tab.label}
                   </button>
                 );
               })}
-              {isAdmin && (
-                <button
-                  onClick={() => setActiveTab('admin')}
-                  className={`px-2.5 md:px-3 py-2 text-xs md:text-sm font-medium transition whitespace-nowrap rounded-lg ${
-                    activeTab === 'admin'
-                      ? 'bg-indigo-950 text-indigo-300 font-semibold border border-indigo-500/40'
-                      : 'text-indigo-400/90 hover:text-indigo-300 hover:bg-slate-800/50'
-                  }`}
-                >
-                  ⚙️ {t[lang].adminPanel}
-                  {totalPendingFinance > 0 && (
-                    <span className="ml-1.5 px-1.5 py-0.5 bg-amber-500 text-slate-950 text-[10px] rounded-full font-bold">
-                      {totalPendingFinance}
-                    </span>
-                  )}
-                </button>
-              )}
+              <button
+                onClick={() => setRole(role === 'user' ? 'admin' : 'user')}
+                className={`px-3 py-1.5 md:py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                  role === 'admin'
+                    ? 'bg-indigo-600 text-white border border-indigo-400/50'
+                    : 'text-indigo-300 bg-indigo-950/60 hover:bg-indigo-900/60 border border-indigo-500/30'
+                }`}
+              >
+                ⚙️ {t[lang].adminPanel}
+              </button>
             </nav>
 
-            {/* Desktop Right Actions */}
-            <div className="hidden md:flex items-center space-x-2.5">
+            <div className="hidden md:flex items-center gap-2.5">
               <button
                 onClick={() => setLang(lang === 'en' ? 'bn' : 'en')}
-                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-xs rounded-lg font-semibold border border-slate-700"
+                className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs rounded-lg font-semibold border border-slate-700"
               >
-                {lang === 'en' ? 'বাংলা' : 'English'}
+                {lang === 'en' ? 'বাংলা' : 'EN'}
               </button>
-              {user ? (
-                <button
-                  onClick={() => setActiveTab('profile')}
-                  className="flex items-center space-x-2 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-full border border-slate-700 transition"
-                >
-                  <span className="text-sm">👤</span>
-                  <span className="text-xs text-slate-200 font-medium truncate max-w-[110px]">
-                    {isAdmin ? 'Admin' : userData?.name || user.email}
-                  </span>
-                </button>
-              ) : (
-                <button
-                  onClick={() => setShowAuthModal(true)}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-xs font-semibold rounded-lg text-white shadow"
-                >
-                  {t[lang].login} / {t[lang].signup}
-                </button>
-              )}
+              <button
+                onClick={() => {
+                  setRole('user');
+                  setActiveTab('profile');
+                }}
+                className="flex items-center gap-2 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-full border border-slate-700 transition"
+              >
+                <span>👤</span>
+                <span className="text-xs text-slate-200 font-medium truncate max-w-[100px]">
+                  {role === 'admin' ? 'Admin' : userData?.name}
+                </span>
+              </button>
             </div>
           </div>
         </header>
 
         {/* Main Content */}
-        <main className="flex-1 p-3 md:p-8 bg-slate-950 max-w-7xl mx-auto w-full">
-          {/* ==================== ADMIN PANEL ==================== */}
-          {isAdmin && activeTab === 'admin' ? (
+        <main className="max-w-7xl mx-auto px-3 md:px-6 py-6 space-y-6">
+          {role === 'admin' ? (
             <div className="space-y-6">
-              <div>
-                <h2 className="text-xl md:text-2xl font-bold text-indigo-400">Admin Control Panel</h2>
-                <p className="text-xs text-slate-400">
-                  Manage Finance Verification, Custom PNG Gateways, Package Task Limits (5/10/18/30), Full Task Studio &amp; Website Branding.
-                </p>
-              </div>
+              <h2 className="text-xl md:text-2xl font-bold text-indigo-400">
+                Admin Control Panel
+              </h2>
 
               {/* Admin Sub-Tabs */}
-              <div className="flex flex-wrap items-center gap-2 bg-slate-900 border border-slate-800 p-2 rounded-xl">
+              <div className="flex flex-wrap items-center gap-2 bg-[#0d1526] border border-slate-800 p-2 rounded-xl">
                 {[
                   { id: 'overview', label: '📊 Overview' },
-                  { id: 'deposits', label: '💰 Deposits', badge: pendingDepositsCount },
-                  { id: 'withdrawals', label: '🏧 Withdrawals', badge: pendingWithdrawalsCount },
-                  { id: 'packages', label: '📦 Packages' },
+                  {
+                    id: 'finance',
+                    label: '💳 Finance',
+                    badge: totalPendingFinance
+                  },
+                  { id: 'packages', label: '📦 Packages & Limits' },
                   { id: 'tasks', label: '✨ Tasks' },
                   { id: 'users', label: '👤 Users' },
-                  { id: 'gateways', label: '⚙️ Gateways & PNG' },
-                  { id: 'branding', label: '🎨 Website Name & Icon' }
-                ].map(st => (
+                  { id: 'gateways', label: '⚙️ Gateways' }
+                ].map((sub) => (
                   <button
-                    key={st.id}
-                    onClick={() => setAdminSubTab(st.id)}
-                    className={`px-3 py-2 text-xs md:text-sm font-semibold rounded-lg transition ${
-                      adminSubTab === st.id
+                    key={sub.id}
+                    onClick={() => setAdminSubTab(sub.id)}
+                    className={`px-3 py-2 rounded-lg text-xs md:text-sm font-semibold transition ${
+                      adminSubTab === sub.id
                         ? 'bg-indigo-600 text-white shadow'
                         : 'text-slate-400 hover:text-white hover:bg-slate-800'
                     }`}
                   >
-                    {st.label}
-                    {st.badge > 0 && (
+                    {sub.label}
+                    {sub.badge > 0 && (
                       <span className="ml-1.5 px-1.5 py-0.5 bg-amber-500 text-slate-950 text-[10px] rounded-full font-bold">
-                        {st.badge}
+                        {sub.badge}
                       </span>
                     )}
                   </button>
                 ))}
               </div>
 
-              {/* Admin Overview */}
               {adminSubTab === 'overview' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-xl">
+                  <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl shadow-xl">
                     <p className="text-xs text-slate-400">Total Registered Users</p>
-                    <h3 className="text-3xl font-extrabold text-blue-400 mt-2">{allUsers.length}</h3>
+                    <h3 className="text-3xl font-extrabold text-blue-400 mt-2">
+                      {users.length}
+                    </h3>
                   </div>
-                  <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-xl">
-                    <p className="text-xs text-slate-400">Processing Deposits</p>
-                    <h3 className="text-3xl font-extrabold text-amber-400 mt-2">{pendingDepositsCount}</h3>
+                  <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl shadow-xl">
+                    <p className="text-xs text-slate-400">Pending Deposit Requests</p>
+                    <h3 className="text-3xl font-extrabold text-amber-400 mt-2">
+                      {pendingDepositsCount}
+                    </h3>
                   </div>
-                  <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-xl">
-                    <p className="text-xs text-slate-400">Processing Withdrawals</p>
-                    <h3 className="text-3xl font-extrabold text-emerald-400 mt-2">{pendingWithdrawalsCount}</h3>
+                  <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl shadow-xl">
+                    <p className="text-xs text-slate-400">
+                      Pending Withdrawal Requests
+                    </p>
+                    <h3 className="text-3xl font-extrabold text-emerald-400 mt-2">
+                      {pendingWithdrawalsCount}
+                    </h3>
                   </div>
-                  <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-xl">
-                    <p className="text-xs text-slate-400">Active Custom Tasks</p>
+                  <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl shadow-xl">
+                    <p className="text-xs text-slate-400">Active Tasks</p>
                     <h3 className="text-3xl font-extrabold text-indigo-400 mt-2">
-                      {visibleTasks.length} / {tasks.length}
+                      {tasks.length} Tasks
                     </h3>
                   </div>
                 </div>
               )}
 
-              {/* Admin Finance: Serial Ordered + Date/Time + Approve / Processing / Reject */}
-              {adminSubTab === 'deposits' && (
-                <div className="space-y-6">
-                  <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-200">
-                        Deposit Ledger (Newest First)
-                      </h3>
-                      <p className="text-xs text-slate-400">
-                        Inspect payment screenshots, date &amp; time, and set status to Approve, Processing, or Reject.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {['All', 'Processing', 'Approved', 'Rejected'].map(st => (
-                        <button
-                          key={st}
-                          type="button"
-                          onClick={() => setFinanceFilterStatus(st)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                            financeFilterStatus === st
-                              ? 'bg-indigo-600 border-indigo-500 text-white shadow'
-                              : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          {st}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Deposit Verification & Payment Screenshots */}
-                  <div className="bg-slate-900 border border-slate-800 p-4 md:p-6 rounded-2xl shadow-xl space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-lg font-semibold text-slate-200">
-                        Deposit Verification &amp; Payment Screenshots ({filteredFinanceDeposits.length})
-                      </h3>
-                      <span className="text-xs text-amber-400 font-semibold">
-                        Processing: {pendingDepositsCount}
-                      </span>
-                    </div>
-
-                    <div className="space-y-3">
-                      {filteredFinanceDeposits.length === 0 ? (
-                        <p className="text-xs text-slate-400 py-4 text-center">No deposit requests in this view.</p>
-                      ) : (
-                        filteredFinanceDeposits.map(dep => {
-                          const depStatusLabel = isProcessingStatus(dep.status) ? 'Processing' : dep.status;
-                          return (
-                            <div
-                              key={dep.id}
-                              className="flex flex-col lg:flex-row justify-between items-start lg:items-center bg-slate-950 p-4 rounded-xl border border-slate-800 gap-4"
-                            >
-                              <div className="flex items-start gap-3 flex-1">
-                                <div className="shrink-0 w-10 h-10 rounded-xl bg-indigo-950/90 border border-indigo-700/70 flex flex-col items-center justify-center">
-                                  <span className="text-[9px] text-indigo-300 uppercase leading-none">SL</span>
-                                  <span className="text-xs font-extrabold text-white font-mono mt-0.5">
-                                    #{dep.serialNo}
-                                  </span>
-                                </div>
-
-                                {dep.screenshot ? (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setPreviewScreenshotModal({
-                                        src: dep.screenshot,
-                                        title: `SL #${dep.serialNo} • ${dep.method} Deposit • ৳${dep.amount}`,
-                                        subtitle: `TrxID: ${dep.trxId} | Phone: ${dep.senderPhone || 'N/A'} | ${formatRecordDateTime(dep)}`
-                                      })
-                                    }
-                                    className="shrink-0 group relative rounded-lg overflow-hidden border border-slate-700 hover:border-blue-500 transition"
-                                  >
-                                    <img src={dep.screenshot} alt="Payment SS" className="w-14 h-14 object-cover" />
-                                    <span className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex items-center justify-center text-[10px] font-bold text-white transition">
-                                      View SS
-                                    </span>
-                                  </button>
-                                ) : (
-                                  <div className="w-14 h-14 shrink-0 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center text-[10px] text-slate-500">
-                                    No SS
-                                  </div>
-                                )}
-
-                                <div className="space-y-1">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="text-sm font-bold text-slate-100">
-                                      {dep.email} — <span className="text-emerald-400">৳{dep.amount}</span> ({dep.method})
-                                    </span>
-                                    <span className="text-[11px] px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">
-                                      {dep.targetTier || 'Direct Balance'}
-                                    </span>
-                                    <span
-                                      className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
-                                        depStatusLabel === 'Approved'
-                                          ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
-                                          : depStatusLabel === 'Rejected'
-                                          ? 'bg-red-950 text-red-300 border-red-700'
-                                          : 'bg-amber-950 text-amber-300 border-amber-700'
-                                      }`}
-                                    >
-                                      {depStatusLabel === 'Processing'
-                                        ? '⏳ Processing'
-                                        : depStatusLabel === 'Approved'
-                                        ? '✓ Approved'
-                                        : '✕ Rejected'}
-                                    </span>
-                                  </div>
-
-                                  <p className="text-xs text-slate-400">
-                                    TrxID: <span className="text-blue-400 font-mono font-bold">{dep.trxId}</span> | Sender:{' '}
-                                    <span className="text-emerald-400 font-mono">{dep.senderPhone || 'N/A'}</span> |{' '}
-                                    <span className="text-cyan-300">🕒 {formatRecordDateTime(dep)}</span>
-                                  </p>
-
-                                  {dep.screenshot && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setPreviewScreenshotModal({
-                                          src: dep.screenshot,
-                                          title: `SL #${dep.serialNo} • ${dep.method} Deposit • ৳${dep.amount}`,
-                                          subtitle: `TrxID: ${dep.trxId} | Phone: ${dep.senderPhone || 'N/A'} | ${formatRecordDateTime(dep)}`
-                                        })
-                                      }
-                                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 underline"
-                                    >
-                                      🖼️ View Full Payment Screenshot (SS)
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-start lg:justify-end">
-                                <button
-                                  type="button"
-                                  onClick={() => handleDepositStatusAction(dep, 'Approved')}
-                                  className={`px-3 py-2 text-xs font-bold rounded-lg transition ${
-                                    depStatusLabel === 'Approved'
-                                      ? 'bg-emerald-600 text-white ring-2 ring-emerald-400/60'
-                                      : 'bg-emerald-950/90 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-700/70'
-                                  }`}
-                                >
-                                  ✓ Approve
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDepositStatusAction(dep, 'Processing')}
-                                  className={`px-3 py-2 text-xs font-bold rounded-lg transition ${
-                                    depStatusLabel === 'Processing'
-                                      ? 'bg-amber-600 text-white ring-2 ring-amber-400/60'
-                                      : 'bg-amber-950/90 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-700/70'
-                                  }`}
-                                >
-                                  ⏳ Processing
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDepositStatusAction(dep, 'Rejected')}
-                                  className={`px-3 py-2 text-xs font-bold rounded-lg transition ${
-                                    depStatusLabel === 'Rejected'
-                                      ? 'bg-red-600 text-white ring-2 ring-red-400/60'
-                                      : 'bg-red-950/90 hover:bg-red-600 text-red-300 hover:text-white border border-red-700/70'
-                                  }`}
-                                >
-                                  ✕ Reject
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {adminSubTab === 'withdrawals' && (
-                <div className="space-y-6">
-                  <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-200">
-                        Withdrawal Ledger (Newest First)
-                      </h3>
-                      <p className="text-xs text-slate-400">
-                        Review payout requests, send the money manually, then set status to Approve, Processing, or Reject.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {['All', 'Processing', 'Approved', 'Rejected'].map(st => (
-                        <button
-                          key={st}
-                          type="button"
-                          onClick={() => setFinanceFilterStatus(st)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                            financeFilterStatus === st
-                              ? 'bg-indigo-600 border-indigo-500 text-white shadow'
-                              : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          {st}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Withdrawal Audit & Payouts */}
-                  <div className="bg-slate-900 border border-slate-800 p-4 md:p-6 rounded-2xl shadow-xl space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-lg font-semibold text-slate-200">
-                        Withdrawal Audit &amp; Payouts ({filteredFinanceWithdrawals.length})
-                      </h3>
-                      <span className="text-xs text-amber-400 font-semibold">
-                        Processing: {pendingWithdrawalsCount}
-                      </span>
-                    </div>
-
-                    <div className="space-y-3">
-                      {filteredFinanceWithdrawals.length === 0 ? (
-                        <p className="text-xs text-slate-400 py-4 text-center">No withdrawal requests in this view.</p>
-                      ) : (
-                        filteredFinanceWithdrawals.map(wit => {
-                          const witStatusLabel = isProcessingStatus(wit.status) ? 'Processing' : wit.status;
-                          return (
-                            <div
-                              key={wit.id}
-                              className="flex flex-col xl:flex-row justify-between items-start xl:items-center bg-slate-950 p-4 rounded-xl border border-slate-800 gap-4"
-                            >
-                              <div className="flex items-start gap-3 flex-1">
-                                <div className="shrink-0 w-10 h-10 rounded-xl bg-teal-950/90 border border-teal-700/70 flex flex-col items-center justify-center">
-                                  <span className="text-[9px] text-teal-300 uppercase leading-none">SL</span>
-                                  <span className="text-xs font-extrabold text-white font-mono mt-0.5">
-                                    #{wit.serialNo}
-                                  </span>
-                                </div>
-
-                                <div className="space-y-1">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="text-sm font-bold text-slate-100">
-                                      {wit.email} — <span className="text-cyan-400">৳{wit.amount}</span> ({wit.method})
-                                    </span>
-                                    <span
-                                      className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
-                                        witStatusLabel === 'Approved'
-                                          ? 'bg-emerald-950 text-emerald-300 border-emerald-700'
-                                          : witStatusLabel === 'Rejected'
-                                          ? 'bg-red-950 text-red-300 border-red-700'
-                                          : 'bg-amber-950 text-amber-300 border-amber-700'
-                                      }`}
-                                    >
-                                      {witStatusLabel === 'Processing'
-                                        ? '⏳ Processing'
-                                        : witStatusLabel === 'Approved'
-                                        ? '✓ Approved'
-                                        : '✕ Rejected'}
-                                    </span>
-                                  </div>
-
-                                  <p className="text-xs text-slate-400">
-                                    Account: <span className="text-emerald-400 font-mono font-bold">{wit.account}</span> |{' '}
-                                    <span className="text-cyan-300">🕒 {formatRecordDateTime(wit)}</span>
-                                    {wit.payoutTrxId && wit.payoutTrxId !== '—' && (
-                                      <>
-                                        {' '}
-                                        | Payout TrxID: <span className="text-blue-400 font-mono">{wit.payoutTrxId}</span>
-                                      </>
-                                    )}
-                                  </p>
-                                </div>
-                              </div>
-
-                              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 w-full xl:w-auto">
-                                <input
-                                  type="text"
-                                  id={`wit-trx-${wit.id}`}
-                                  placeholder="Payout TrxID"
-                                  defaultValue={
-                                    wit.payoutTrxId && wit.payoutTrxId !== '—'
-                                      ? wit.payoutTrxId
-                                      : `PAY-${wit.id.slice(-5).toUpperCase()}`
-                                  }
-                                  className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white font-mono sm:w-36"
-                                />
-                                <input
-                                  type="text"
-                                  id={`wit-note-${wit.id}`}
-                                  placeholder="Admin note"
-                                  defaultValue={wit.adminNote || `Dispatched via ${wit.method}`}
-                                  className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white sm:w-44"
-                                />
-                                <div className="flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const trxVal = document.getElementById(`wit-trx-${wit.id}`)?.value || '';
-                                      const noteVal = document.getElementById(`wit-note-${wit.id}`)?.value || '';
-                                      handleWithdrawalStatusAction(wit, 'Approved', trxVal, noteVal);
-                                    }}
-                                    className={`px-3 py-2 text-xs font-bold rounded-lg transition whitespace-nowrap ${
-                                      witStatusLabel === 'Approved'
-                                        ? 'bg-emerald-600 text-white ring-2 ring-emerald-400/60'
-                                        : 'bg-emerald-950/90 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-700/70'
-                                    }`}
-                                  >
-                                    ✓ Approve
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const noteVal = document.getElementById(`wit-note-${wit.id}`)?.value || '';
-                                      handleWithdrawalStatusAction(wit, 'Processing', '', noteVal);
-                                    }}
-                                    className={`px-3 py-2 text-xs font-bold rounded-lg transition whitespace-nowrap ${
-                                      witStatusLabel === 'Processing'
-                                        ? 'bg-amber-600 text-white ring-2 ring-amber-400/60'
-                                        : 'bg-amber-950/90 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-700/70'
-                                    }`}
-                                  >
-                                    ⏳ Processing
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const noteVal = document.getElementById(`wit-note-${wit.id}`)?.value || '';
-                                      handleWithdrawalStatusAction(wit, 'Rejected', '', noteVal);
-                                    }}
-                                    className={`px-3 py-2 text-xs font-bold rounded-lg transition whitespace-nowrap ${
-                                      witStatusLabel === 'Rejected'
-                                        ? 'bg-red-600 text-white ring-2 ring-red-400/60'
-                                        : 'bg-red-950/90 hover:bg-red-600 text-red-300 hover:text-white border border-red-700/70'
-                                    }`}
-                                  >
-                                    ✕ Reject
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Admin Packages: Control Daily Task Limits (5 / 10 / 18 / 30) */}
-              {adminSubTab === 'packages' && (
-                <div className="bg-slate-900 border border-slate-800 p-4 md:p-6 rounded-2xl shadow-xl space-y-6">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-lg font-semibold text-slate-200">
-                        Membership Plans &amp; Daily Task Limit Control
-                      </h3>
-                      <p className="text-xs text-slate-400">
-                        Adjust daily task limits (Basic Starter: 5, Standard Pro: 10, Premium Booster: 18, VIP Master Elite: 30) directly below.
-                      </p>
-                    </div>
+              {adminSubTab === 'finance' && (
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-center gap-2 bg-[#0d1526] border border-slate-800 p-2 rounded-xl w-fit">
                     <button
-                      type="button"
-                      onClick={() => persistPackages(DEFAULT_PACKAGES, "Reset default limits (5 / 10 / 18 / 30)!")}
-                      className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-xs font-semibold rounded-xl text-amber-400 border border-slate-700 whitespace-nowrap"
+                      onClick={() => setFinanceSubTab('deposits')}
+                      className={`px-4 py-2 rounded-lg text-xs font-bold transition ${
+                        financeSubTab === 'deposits'
+                          ? 'bg-emerald-600 text-white shadow'
+                          : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                      }`}
                     >
-                      ↺ Reset Default Limits (5 / 10 / 18 / 30)
+                      💰 Deposit Verification & Audits
+                      {pendingDepositsCount > 0 && (
+                        <span className="ml-2 px-1.5 py-0.5 bg-amber-400 text-slate-950 text-[10px] rounded-full font-extrabold">
+                          {pendingDepositsCount}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      onClick={() => setFinanceSubTab('withdrawals')}
+                      className={`px-4 py-2 rounded-lg text-xs font-bold transition ${
+                        financeSubTab === 'withdrawals'
+                          ? 'bg-sky-600 text-white shadow'
+                          : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                      }`}
+                    >
+                      ↗ Withdrawal Audit & Payouts
+                      {pendingWithdrawalsCount > 0 && (
+                        <span className="ml-2 px-1.5 py-0.5 bg-amber-400 text-slate-950 text-[10px] rounded-full font-extrabold">
+                          {pendingWithdrawalsCount}
+                        </span>
+                      )}
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {packages.map(pkg => (
-                      <PackageAdminCard
-                        key={pkg.id}
-                        pkg={pkg}
-                        onSave={(updatedPkg) => {
-                          const next = packages.map(p => (p.id === updatedPkg.id ? updatedPkg : p));
-                          persistPackages(next, `Updated ${updatedPkg.name} (Daily Limit: ${updatedPkg.dailyTasks} tasks)`);
-                        }}
-                        onDelete={(id) => {
-                          persistPackages(packages.filter(p => p.id !== id), "Package deleted.");
-                        }}
-                      />
-                    ))}
-                  </div>
+                  {financeSubTab === 'deposits' ? (
+                    <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl shadow-xl space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-lg font-semibold text-white">
+                          Deposit Verification & Audits
+                        </h3>
+                        <span className="text-[11px] font-semibold text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-2.5 py-1 rounded-full">
+                          Latest First • Total: {sortedDeposits.length}
+                        </span>
+                      </div>
+                      <div className="space-y-3">
+                        {sortedDeposits.length === 0 ? (
+                          <p className="text-xs text-slate-400">No deposit requests.</p>
+                        ) : (
+                          sortedDeposits.map((dep, idx) => {
+                            const isFinal =
+                              dep.status === 'Approved' || dep.status === 'Rejected';
+                            return (
+                              <div
+                                key={dep.id}
+                                className="flex flex-col lg:flex-row justify-between items-start lg:items-center bg-slate-950 p-4 rounded-xl border border-slate-800 gap-3"
+                              >
+                                <div className="space-y-1">
+                                  <p className="text-sm font-semibold text-slate-100 flex flex-wrap items-center gap-2">
+                                    <span className="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-amber-400 text-[11px] font-mono font-bold">
+                                      #{sortedDeposits.length - idx}
+                                    </span>
+                                    {idx === 0 && (
+                                      <span className="px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold uppercase">
+                                        Latest
+                                      </span>
+                                    )}
+                                    <span>
+                                      {dep.email} — ৳{dep.amount} ({dep.method})
+                                    </span>
+                                    <span className="text-xs font-normal text-slate-400">
+                                      [{dep.targetTier}]
+                                    </span>
+                                  </p>
+                                  <p className="text-xs text-slate-400">
+                                    TrxID:{' '}
+                                    <span className="text-blue-400 font-mono">
+                                      {dep.trxId}
+                                    </span>{' '}
+                                    | Phone:{' '}
+                                    <span className="text-emerald-400 font-mono">
+                                      {dep.senderPhone}
+                                    </span>{' '}
+                                    | Status:{' '}
+                                    <span
+                                      className={`font-bold ${
+                                        dep.status === 'Approved'
+                                          ? 'text-emerald-400'
+                                          : dep.status === 'Rejected'
+                                          ? 'text-red-400'
+                                          : dep.status === 'Processing'
+                                          ? 'text-sky-400'
+                                          : 'text-amber-400'
+                                      }`}
+                                    >
+                                      {dep.status}
+                                    </span>
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 font-mono">
+                                    🕒 {dep.createdAt || '—'}
+                                  </p>
+                                  {dep.screenshotData ? (
+                                    <div className="pt-1.5 flex items-center gap-3">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setPreviewScreenshot({
+                                            url: dep.screenshotData,
+                                            title: `${dep.email} — ৳${dep.amount} (${dep.trxId})`
+                                          })
+                                        }
+                                        className="group relative w-20 h-14 rounded-lg overflow-hidden border border-sky-500/40 bg-slate-900 shrink-0 hover:border-sky-400 transition"
+                                        title="Click to view full screenshot"
+                                      >
+                                        <img
+                                          src={dep.screenshotData}
+                                          alt="Deposit Proof"
+                                          className="w-full h-full object-cover group-hover:scale-105 transition"
+                                        />
+                                        <span className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-[10px] font-bold text-white transition">
+                                          🔍 View
+                                        </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setPreviewScreenshot({
+                                            url: dep.screenshotData,
+                                            title: `${dep.email} — ৳${dep.amount} (${dep.trxId})`
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-950/70 hover:bg-sky-900/70 border border-sky-500/40 text-sky-300 text-[11px] font-semibold transition"
+                                      >
+                                        🖼️ View Full Proof ({dep.screenshotName || 'Screenshot'})
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <p className="text-[11px] text-slate-500 italic pt-1">
+                                      No payment screenshot attached.
+                                    </p>
+                                  )}
+                                </div>
 
-                  <div className="pt-4 border-t border-slate-800 space-y-3">
-                    <h4 className="text-sm font-bold text-amber-400">Add New Membership Plan</h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                      <input
-                        type="text"
-                        placeholder="Package Name"
-                        value={newPkgName}
-                        onChange={(e) => setNewPkgName(e.target.value)}
-                        className="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-white"
-                      />
-                      <input
-                        type="number"
-                        placeholder="Price (৳)"
-                        value={newPkgPrice}
-                        onChange={(e) => setNewPkgPrice(e.target.value)}
-                        className="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-white"
-                      />
-                      <input
-                        type="text"
-                        placeholder="Validity (e.g. 30 Days)"
-                        value={newPkgValidity}
-                        onChange={(e) => setNewPkgValidity(e.target.value)}
-                        className="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-white"
-                      />
-                      <input
-                        type="number"
-                        placeholder="Daily Task Limit"
-                        value={newPkgTasks}
-                        onChange={(e) => setNewPkgTasks(e.target.value)}
-                        className="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-white"
-                      />
-                      <input
-                        type="number"
-                        placeholder="Daily Potential (৳)"
-                        value={newPkgPotential}
-                        onChange={(e) => setNewPkgPotential(e.target.value)}
-                        className="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-white"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!newPkgName.trim() || !newPkgPrice) {
-                            showToast("Enter package name and price.", "warning");
-                            return;
-                          }
-                          const limitNum = Math.max(1, Number(newPkgTasks) || 5);
-                          const potNum = Number(newPkgPotential) || 100;
-                          const created = {
-                            id: `pkg-${Date.now()}`,
-                            name: newPkgName.trim(),
-                            price: Number(newPkgPrice),
-                            validity: newPkgValidity.trim() || '30 Days',
-                            dailyTasks: limitNum,
-                            dailyPotential: potNum,
-                            desc: 'Custom membership plan created from Admin Panel.',
-                            features: [
-                              `${limitNum} Daily Tasks`,
-                              `৳${potNum} Daily Potential`,
-                              `${newPkgValidity.trim() || '30 Days'} Validity`,
-                              'Instant Payouts'
-                            ]
-                          };
-                          persistPackages([...packages, created], `Added ${created.name}!`);
-                          setNewPkgName('');
-                          setNewPkgPrice('');
-                        }}
-                        className="py-3 bg-amber-600 hover:bg-amber-700 text-xs font-bold rounded-xl text-white shadow"
-                      >
-                        + Add Membership Plan
-                      </button>
+                                {isFinal ? (
+                                  <span
+                                    className={`px-3.5 py-1.5 rounded-lg border text-xs font-bold whitespace-nowrap ${
+                                      dep.status === 'Approved'
+                                        ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-400'
+                                        : 'bg-red-950/60 border-red-500/40 text-red-400'
+                                    }`}
+                                  >
+                                    {dep.status === 'Approved'
+                                      ? '✓ Approved'
+                                      : '✕ Rejected'}
+                                  </span>
+                                ) : (
+                                  <div className="flex flex-wrap gap-2">
+                                    <button
+                                      onClick={() => {
+                                        setAllDeposits((prev) =>
+                                          prev.map((d) =>
+                                            d.id === dep.id
+                                              ? {
+                                                  ...d,
+                                                  status: 'Approved',
+                                                  adminNote: 'Verified & credited'
+                                                }
+                                              : d
+                                          )
+                                        );
+                                        setUsers((prev) =>
+                                          prev.map((u) =>
+                                            u.id === dep.uid
+                                              ? {
+                                                  ...u,
+                                                  depositWallet:
+                                                    (u.depositWallet || 0) +
+                                                    dep.amount
+                                                }
+                                              : u
+                                          )
+                                        );
+                                        notify(
+                                          'Deposit approved & locked!',
+                                          'success'
+                                        );
+                                      }}
+                                      className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-xs font-bold rounded-lg text-white"
+                                    >
+                                      Approve
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        setAllDeposits((prev) =>
+                                          prev.map((d) =>
+                                            d.id === dep.id
+                                              ? {
+                                                  ...d,
+                                                  status: 'Processing',
+                                                  adminNote: 'Under verification'
+                                                }
+                                              : d
+                                          )
+                                        );
+                                        notify(
+                                          'Deposit marked as Processing.',
+                                          'info'
+                                        );
+                                      }}
+                                      className="px-3.5 py-2 bg-sky-600 hover:bg-sky-500 text-xs font-bold rounded-lg text-white"
+                                    >
+                                      Processing
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        setAllDeposits((prev) =>
+                                          prev.map((d) =>
+                                            d.id === dep.id
+                                              ? {
+                                                  ...d,
+                                                  status: 'Rejected',
+                                                  adminNote: 'Rejected by admin'
+                                                }
+                                              : d
+                                          )
+                                        );
+                                        notify(
+                                          'Deposit rejected & locked!',
+                                          'error'
+                                        );
+                                      }}
+                                      className="px-3.5 py-2 bg-red-600 hover:bg-red-500 text-xs font-bold rounded-lg text-white"
+                                    >
+                                      Reject
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl shadow-xl space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-lg font-semibold text-white">
+                          Withdrawal Audit & Payouts
+                        </h3>
+                        <span className="text-[11px] font-semibold text-sky-400 bg-sky-950/60 border border-sky-500/30 px-2.5 py-1 rounded-full">
+                          Latest First • Total: {sortedWithdrawals.length}
+                        </span>
+                      </div>
+                      <div className="space-y-3">
+                        {sortedWithdrawals.length === 0 ? (
+                          <p className="text-xs text-slate-400">
+                            No withdrawal requests.
+                          </p>
+                        ) : (
+                          sortedWithdrawals.map((wit, idx) => {
+                            const isFinal =
+                              wit.status === 'Approved' ||
+                              wit.status === 'Rejected';
+                            return (
+                              <div
+                                key={wit.id}
+                                className="flex flex-col lg:flex-row justify-between items-start lg:items-center bg-slate-950 p-4 rounded-xl border border-slate-800 gap-3"
+                              >
+                                <div className="space-y-1">
+                                  <p className="text-sm font-semibold text-slate-100 flex flex-wrap items-center gap-2">
+                                    <span className="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-amber-400 text-[11px] font-mono font-bold">
+                                      #{sortedWithdrawals.length - idx}
+                                    </span>
+                                    {idx === 0 && (
+                                      <span className="px-2 py-0.5 rounded-full bg-sky-950/80 border border-sky-500/40 text-sky-300 text-[10px] font-bold uppercase">
+                                        Latest
+                                      </span>
+                                    )}
+                                    <span>
+                                      {wit.email} — ৳{wit.amount} ({wit.method})
+                                    </span>
+                                  </p>
+                                  <p className="text-xs text-slate-400">
+                                    Account:{' '}
+                                    <span className="text-emerald-400 font-mono">
+                                      {wit.account}
+                                    </span>{' '}
+                                    | Status:{' '}
+                                    <span
+                                      className={`font-bold ${
+                                        wit.status === 'Approved'
+                                          ? 'text-emerald-400'
+                                          : wit.status === 'Rejected'
+                                          ? 'text-red-400'
+                                          : wit.status === 'Processing'
+                                          ? 'text-sky-400'
+                                          : 'text-amber-400'
+                                      }`}
+                                    >
+                                      {wit.status}
+                                    </span>
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 font-mono">
+                                    🕒 {wit.createdAt || '—'}
+                                  </p>
+                                </div>
+
+                                {isFinal ? (
+                                  <span
+                                    className={`px-3.5 py-1.5 rounded-lg border text-xs font-bold whitespace-nowrap ${
+                                      wit.status === 'Approved'
+                                        ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-400'
+                                        : 'bg-red-950/60 border-red-500/40 text-red-400'
+                                    }`}
+                                  >
+                                    {wit.status === 'Approved'
+                                      ? '✓ Approved'
+                                      : '✕ Rejected'}
+                                  </span>
+                                ) : (
+                                  <div className="flex flex-wrap gap-2">
+                                    <button
+                                      onClick={() => {
+                                        setAllWithdrawals((prev) =>
+                                          prev.map((w) =>
+                                            w.id === wit.id
+                                              ? {
+                                                  ...w,
+                                                  status: 'Approved',
+                                                  payoutTrxId:
+                                                    'PAY-' +
+                                                    Math.random()
+                                                      .toString(36)
+                                                      .substring(2, 8)
+                                                      .toUpperCase(),
+                                                  adminNote: `Dispatched via ${wit.method}`
+                                                }
+                                              : w
+                                          )
+                                        );
+                                        notify(
+                                          'Withdrawal approved & locked!',
+                                          'success'
+                                        );
+                                      }}
+                                      className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-xs font-bold rounded-lg text-white"
+                                    >
+                                      Approve
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        setAllWithdrawals((prev) =>
+                                          prev.map((w) =>
+                                            w.id === wit.id
+                                              ? {
+                                                  ...w,
+                                                  status: 'Processing',
+                                                  adminNote: 'Payout in progress'
+                                                }
+                                              : w
+                                          )
+                                        );
+                                        notify(
+                                          'Withdrawal marked as Processing.',
+                                          'info'
+                                        );
+                                      }}
+                                      className="px-3.5 py-2 bg-sky-600 hover:bg-sky-500 text-xs font-bold rounded-lg text-white"
+                                    >
+                                      Processing
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        setAllWithdrawals((prev) =>
+                                          prev.map((w) =>
+                                            w.id === wit.id
+                                              ? {
+                                                  ...w,
+                                                  status: 'Rejected',
+                                                  adminNote:
+                                                    'Rejected & refunded'
+                                                }
+                                              : w
+                                          )
+                                        );
+                                        setUsers((prev) =>
+                                          prev.map((u) =>
+                                            u.id === wit.uid
+                                              ? {
+                                                  ...u,
+                                                  earningsWallet:
+                                                    (u.earningsWallet || 0) +
+                                                    wit.amount
+                                                }
+                                              : u
+                                          )
+                                        );
+                                        notify(
+                                          'Withdrawal rejected, refunded & locked!',
+                                          'error'
+                                        );
+                                      }}
+                                      className="px-3.5 py-2 bg-red-600 hover:bg-red-500 text-xs font-bold rounded-lg text-white"
+                                    >
+                                      Reject
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* Admin Full Task Customizer Studio */}
-              {adminSubTab === 'tasks' && (
-                <div className="space-y-6">
-                  <form
-                    onSubmit={handleSaveAdminTask}
-                    className="bg-slate-900 border border-slate-800 p-4 md:p-6 rounded-2xl shadow-xl space-y-4"
-                  >
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-lg font-semibold text-slate-200">
-                        {editingTaskId ? '✏️ Edit Custom Task' : '✨ Full Task Customizer Studio'}
-                      </h3>
-                      {editingTaskId && (
-                        <button
-                          type="button"
-                          onClick={resetTaskForm}
-                          className="text-xs text-slate-400 hover:text-white underline"
-                        >
-                          Cancel Edit
-                        </button>
-                      )}
-                    </div>
+              {adminSubTab === 'packages' && (
+                <div className="bg-[#0d1526] border border-slate-800 p-5 md:p-6 rounded-2xl shadow-xl space-y-6">
+                  <div>
+                    <h3 className="text-lg font-semibold text-white">
+                      Membership Daily Task & Earning Limits
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Adjust how many tasks a member can do per day and the maximum taka (৳) they can earn daily.
+                    </p>
+                  </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                      <div>
-                        <label className="text-[11px] text-slate-400 block mb-1">Task Title (English) *</label>
-                        <input
-                          type="text"
-                          required
-                          placeholder="e.g. YouTube Video Watch & Subscribe"
-                          value={taskForm.title}
-                          onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[11px] text-slate-400 block mb-1">Task Title (বাংলা - Optional)</label>
-                        <input
-                          type="text"
-                          placeholder="যেমন: ইউটিউব ভিডিও দেখুন"
-                          value={taskForm.titleBn}
-                          onChange={(e) => setTaskForm({ ...taskForm, titleBn: e.target.value })}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[11px] text-slate-400 block mb-1">Platform / Category</label>
-                        <select
-                          value={taskForm.platform}
-                          onChange={(e) => setTaskForm({ ...taskForm, platform: e.target.value })}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
-                        >
-                          {PLATFORM_OPTIONS.map(p => (
-                            <option key={p} value={p}>{p}</option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="text-[11px] text-slate-400 block mb-1">Reward Amount (৳) *</label>
-                        <input
-                          type="number"
-                          required
-                          min="1"
-                          value={taskForm.reward}
-                          onChange={(e) => setTaskForm({ ...taskForm, reward: e.target.value })}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[11px] text-slate-400 block mb-1">Countdown Timer (Seconds)</label>
-                        <input
-                          type="number"
-                          min="3"
-                          value={taskForm.timerSec}
-                          onChange={(e) => setTaskForm({ ...taskForm, timerSec: e.target.value })}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[11px] text-slate-400 block mb-1">Target URL Link</label>
-                        <input
-                          type="url"
-                          placeholder="https://..."
-                          value={taskForm.link}
-                          onChange={(e) => setTaskForm({ ...taskForm, link: e.target.value })}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[11px] text-slate-400 block mb-1">Minimum Membership Tier</label>
-                        <select
-                          value={taskForm.minTier}
-                          onChange={(e) => setTaskForm({ ...taskForm, minTier: e.target.value })}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
-                        >
-                          <option value="Any">Any Active Package</option>
-                          {packages.map(p => (
-                            <option key={p.id} value={p.name}>{p.name}</option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="text-[11px] text-slate-400 block mb-1">Verification Mode</label>
-                        <select
-                          value={taskForm.verificationMode}
-                          onChange={(e) => setTaskForm({ ...taskForm, verificationMode: e.target.value })}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
-                        >
-                          <option value="timer">Countdown Timer Only</option>
-                          <option value="proof">Timer + User Proof / Username</option>
-                        </select>
-                      </div>
-                      {taskForm.verificationMode === 'proof' && (
-                        <div>
-                          <label className="text-[11px] text-slate-400 block mb-1">Proof Input Prompt</label>
-                          <input
-                            type="text"
-                            value={taskForm.proofLabel}
-                            onChange={(e) => setTaskForm({ ...taskForm, proofLabel: e.target.value })}
-                            className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
-                          />
-                        </div>
-                      )}
-                    </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+                    <input
+                      type="text"
+                      placeholder="Package Name"
+                      value={newPkgName}
+                      onChange={(e) => setNewPkgName(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
+                    />
+                    <input
+                      type="number"
+                      placeholder="Price (৳)"
+                      value={newPkgPrice}
+                      onChange={(e) => setNewPkgPrice(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Validity"
+                      value={newPkgValidity}
+                      onChange={(e) => setNewPkgValidity(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
+                    />
+                    <input
+                      type="number"
+                      placeholder="Daily Task Limit"
+                      value={newPkgTasks}
+                      onChange={(e) => setNewPkgTasks(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
+                    />
+                    <input
+                      type="number"
+                      placeholder="Max Daily Earning (৳)"
+                      value={newPkgPotential}
+                      onChange={(e) => setNewPkgPotential(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
+                    />
+                    <button
+                      onClick={() => {
+                        if (!newPkgName || !newPkgPrice) return;
+                        setPackages((prev) => [
+                          ...prev,
+                          {
+                            id: 'p' + Date.now(),
+                            name: newPkgName,
+                            price: Number(newPkgPrice),
+                            validity: newPkgValidity || '30 Days',
+                            dailyTasks: Number(newPkgTasks) || 5,
+                            dailyPotential: Number(newPkgPotential) || 100,
+                            desc: 'Custom membership plan.',
+                            features: [
+                              `${Number(newPkgTasks) || 5} Daily Tasks`,
+                              `৳${Number(newPkgPotential) || 100} Daily Cap`,
+                              `${newPkgValidity || '30 Days'} Validity`
+                            ]
+                          }
+                        ]);
+                        setNewPkgName('');
+                        setNewPkgPrice('');
+                        setNewPkgTasks('');
+                        setNewPkgPotential('');
+                        notify('Membership package added!', 'success');
+                      }}
+                      className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-xl py-2.5"
+                    >
+                      + Add Plan
+                    </button>
+                  </div>
 
-                    <div>
-                      <label className="text-[11px] text-slate-400 block mb-1">Step-by-Step Instructions</label>
-                      <textarea
-                        rows={2}
-                        placeholder="Write clear instructions for users..."
-                        value={taskForm.instructions}
-                        onChange={(e) => setTaskForm({ ...taskForm, instructions: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-between pt-1">
-                      <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={taskForm.active}
-                          onChange={(e) => setTaskForm({ ...taskForm, active: e.target.checked })}
-                          className="rounded"
-                        />
-                        <span>Task Active (Visible to Users)</span>
-                      </label>
-                      <button
-                        type="submit"
-                        className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-xs font-bold rounded-xl text-white shadow"
-                      >
-                        {editingTaskId ? 'Save Task Changes' : '+ Create Custom Task'}
-                      </button>
-                    </div>
-                  </form>
-
-                  <div className="bg-slate-900 border border-slate-800 p-4 md:p-6 rounded-2xl shadow-xl space-y-3">
-                    <h4 className="text-sm font-bold text-slate-200">All Configured Tasks ({tasks.length})</h4>
-                    {tasks.map((task, idx) => (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-slate-800">
+                    {packages.map((pkg) => (
                       <div
-                        key={task.id}
-                        className={`flex flex-col lg:flex-row justify-between items-start lg:items-center p-4 rounded-xl border gap-3 ${
-                          task.active === false
-                            ? 'bg-slate-950/50 border-slate-800/60 opacity-65'
-                            : 'bg-slate-950 border-slate-800'
-                        }`}
+                        key={pkg.id}
+                        className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3"
                       >
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-mono text-slate-500">#{idx + 1}</span>
-                            <span className="text-[10px] px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800 font-semibold">
-                              {task.platform || 'Custom'}
-                            </span>
-                            <span className="text-sm font-bold text-slate-100">{task.title}</span>
-                            {task.active === false && (
-                              <span className="text-[10px] px-2 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-800">
-                                Paused
-                              </span>
-                            )}
+                        <div className="flex justify-between items-center gap-2">
+                          <div>
+                            <h4 className="font-bold text-amber-400 text-sm">
+                              {pkg.name}
+                            </h4>
+                            <p className="text-[11px] text-slate-400">
+                              Price: ৳{pkg.price} • {pkg.validity}
+                            </p>
                           </div>
-                          <p className="text-xs text-slate-400">{task.instructions}</p>
-                          <p className="text-[11px] text-blue-400">
-                            Reward: ৳{task.reward} | Timer: {task.timerSec}s | Tier: {task.minTier || 'Any'} | Mode:{' '}
-                            {task.verificationMode === 'proof' ? 'Timer + Proof' : 'Timer Only'}
-                          </p>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleMoveTask(idx, -1)}
-                            disabled={idx === 0}
-                            className="px-2 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs rounded-lg"
-                            title="Move Up"
-                          >
-                            ↑
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleMoveTask(idx, 1)}
-                            disabled={idx === tasks.length - 1}
-                            className="px-2 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs rounded-lg"
-                            title="Move Down"
-                          >
-                            ↓
-                          </button>
                           <button
                             type="button"
                             onClick={() => {
-                              setEditingTaskId(task.id);
-                              setTaskForm({
-                                title: task.title || '',
-                                titleBn: task.titleBn || '',
-                                platform: task.platform || 'Custom',
-                                instructions: task.instructions || '',
-                                reward: String(task.reward || 10),
-                                link: task.link || '',
-                                timerSec: String(task.timerSec || 25),
-                                minTier: task.minTier || 'Any',
-                                verificationMode: task.verificationMode || 'timer',
-                                proofLabel: task.proofLabel || 'Enter proof',
-                                active: task.active !== false
-                              });
+                              setPackages((prev) =>
+                                prev.filter((p) => p.id !== pkg.id)
+                              );
+                              removeDoc('packages', pkg.id);
+                              notify(`${pkg.name} deleted.`, 'info');
                             }}
-                            className="px-2.5 py-1.5 bg-blue-950 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-800 text-xs font-semibold rounded-lg"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDuplicateTask(task)}
-                            className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold rounded-lg"
-                          >
-                            Copy
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleTaskActive(task)}
-                            className="px-2.5 py-1.5 bg-amber-950 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-800 text-xs font-semibold rounded-lg"
-                          >
-                            {task.active === false ? 'Resume' : 'Pause'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteAdminTask(task.id)}
-                            className="px-2.5 py-1.5 bg-red-950 hover:bg-red-600 text-red-300 hover:text-white border border-red-800 text-xs font-semibold rounded-lg"
+                            className="px-2.5 py-1 bg-red-600/80 hover:bg-red-600 text-white text-[10px] font-bold rounded-lg"
                           >
                             Delete
                           </button>
                         </div>
+                        <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-800/80">
+                          <div>
+                            <label className="text-[10px] text-slate-400 uppercase font-semibold">
+                              Daily Task Limit
+                            </label>
+                            <input
+                              type="number"
+                              value={pkg.dailyTasks}
+                              onChange={(e) => {
+                                const val = Number(e.target.value);
+                                setPackages((prev) =>
+                                  prev.map((p) =>
+                                    p.id === pkg.id
+                                      ? { ...p, dailyTasks: val }
+                                      : p
+                                  )
+                                );
+                                syncDoc('packages', pkg.id, { dailyTasks: val });
+                              }}
+                              className="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-white font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-400 uppercase font-semibold">
+                              Daily Cap (৳)
+                            </label>
+                            <input
+                              type="number"
+                              value={pkg.dailyPotential}
+                              onChange={(e) => {
+                                const val = Number(e.target.value);
+                                setPackages((prev) =>
+                                  prev.map((p) =>
+                                    p.id === pkg.id
+                                      ? { ...p, dailyPotential: val }
+                                      : p
+                                  )
+                                );
+                                syncDoc('packages', pkg.id, {
+                                  dailyPotential: val
+                                });
+                              }}
+                              className="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-emerald-400 font-mono"
+                            />
+                          </div>
+                        </div>
                       </div>
                     ))}
                   </div>
                 </div>
               )}
 
-              {/* Admin Users */}
               {adminSubTab === 'users' && (
-                <div className="bg-slate-900 border border-slate-800 p-4 md:p-6 rounded-2xl shadow-xl space-y-5">
-                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                <div className="bg-[#0d1526] border border-slate-800 p-5 md:p-6 rounded-2xl shadow-xl space-y-5">
+                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
                     <div>
-                      <h3 className="text-lg font-semibold text-slate-200">
-                        Registered Users ({allUsers.length})
+                      <h3 className="text-lg font-semibold text-white">
+                        User Management & Controls
                       </h3>
-                      <p className="text-xs text-slate-400">
-                        Adjust wallet balances, inspect packages, or toggle account suspension.
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Search users, edit wallet balances, ban with reason notes, or delete accounts.
                       </p>
                     </div>
                     <input
                       type="text"
-                      placeholder="🔍 Search name, phone, email..."
+                      placeholder="Search name, email, phone, code..."
                       value={userSearchQuery}
                       onChange={(e) => setUserSearchQuery(e.target.value)}
-                      className="w-full sm:w-72 bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-indigo-500"
+                      className="w-full sm:w-64 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white focus:border-indigo-500/60 focus:outline-none"
                     />
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {[
-                      { id: 'new', icon: '🆕', label: 'New Users', desc: 'Accounts created from now on', count: newUsersCount, active: 'border-emerald-500 bg-emerald-500/10' },
-                      { id: 'old', icon: '📁', label: 'Old Users', desc: 'Accounts that existed before', count: oldUsersCount, active: 'border-amber-500 bg-amber-500/10' }
-                    ].map(f => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setAdminUserFolder(f.id)}
-                        className={`text-left p-4 rounded-xl border transition flex items-center justify-between gap-3 ${
-                          adminUserFolder === f.id
-                            ? f.active
-                            : 'border-slate-800 bg-slate-950 hover:bg-slate-800/60'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3">
-                          <span className="text-2xl">{f.icon}</span>
-                          <div>
-                            <p className="text-sm font-bold text-white">{f.label}</p>
-                            <p className="text-[11px] text-slate-400">{f.desc}</p>
-                          </div>
-                        </div>
-                        <span className="text-lg font-extrabold text-white">{f.count}</span>
-                      </button>
-                    ))}
-                  </div>
-
                   <div className="space-y-4">
-                    {folderUsers.length === 0 ? (
-                      <p className="text-xs text-slate-500 text-center py-6">
-                        {adminUserFolder === 'new' ? 'No new users yet. Newly registered accounts will appear here.' : 'No users found in this folder.'}
-                      </p>
-                    ) : (
-                      folderUsers.map(usr => (
-                        <UserAdminRow
-                          key={usr.id || usr.uid}
-                          usr={usr}
-                          folder={adminUserFolder}
-                          onMoveFolder={async () => {
-                            const target = adminUserFolder === 'old' ? 'new' : 'old';
-                            try {
-                              await updateDoc(doc(db, "users", usr.id), { userFolder: target });
-                              showToast(`${usr.email} moved to ${target === 'old' ? 'Old' : 'New'} Users`, "info");
-                            } catch (err) {
-                              showToast("Error: " + err.message, "error");
-                            }
-                          }}
-                          onUpdate={async (depVal, earnVal) => {
-                            try {
-                              await updateDoc(doc(db, "users", usr.id), {
-                                depositWallet: depVal,
-                                earningsWallet: earnVal
-                              });
-                              showToast(`Balances updated for ${usr.email}`, "success");
-                            } catch (err) {
-                              showToast("Error: " + err.message, "error");
-                            }
-                          }}
-                          onToggleBan={async () => {
-                            const nextStatus = usr.status === 'Banned' ? 'Active' : 'Banned';
-                            try {
-                              await updateDoc(doc(db, "users", usr.id), { status: nextStatus });
-                              showToast(`${usr.email} status → ${nextStatus}`, "info");
-                            } catch (err) {
-                              showToast("Error: " + err.message, "error");
-                            }
-                          }}
-                        />
-                      ))
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Admin Gateways & Custom PNG Logos */}
-              {adminSubTab === 'gateways' && (
-                <div className="bg-slate-900 border border-slate-800 p-4 md:p-6 rounded-2xl shadow-xl space-y-6">
-                  <div>
-                    <h3 className="text-lg font-semibold text-slate-200">
-                      Payment Numbers, Custom PNG Logos &amp; Limits
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      Upload custom PNG logos or paste direct PNG image URLs for bKash, Nagad, and Rocket. They appear automatically in Deposit &amp; Withdraw pages.
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    {[
-                      { key: 'bkash', name: 'bKash', accent: 'border-pink-700/50' },
-                      { key: 'nagad', name: 'Nagad', accent: 'border-orange-700/50' },
-                      { key: 'rocket', name: 'Rocket', accent: 'border-purple-700/50' }
-                    ].map(prov => {
-                      const logoField = `${prov.key}Logo`;
+                    {filteredUsers.map((usr) => {
+                      const isBanned = usr.status === 'Banned';
+                      const draftReason =
+                        banReasonDrafts[usr.id] !== undefined
+                          ? banReasonDrafts[usr.id]
+                          : usr.banReason || '';
                       return (
                         <div
-                          key={prov.key}
-                          className={`bg-slate-950 p-4 rounded-xl border ${prov.accent} space-y-3`}
+                          key={usr.id}
+                          className={`bg-slate-950 p-4 rounded-xl border space-y-4 ${
+                            isBanned
+                              ? 'border-red-500/40'
+                              : 'border-slate-800'
+                          }`}
                         >
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2.5">
-                              {renderProviderLogo(prov.name, "w-9 h-9")}
-                              <div>
-                                <p className="text-sm font-bold text-white">{prov.name} PNG Logo</p>
-                                <p className="text-[10px] text-slate-400">Shown on Deposit &amp; Withdraw</p>
+                          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h4 className="font-bold text-white text-sm">
+                                  {usr.name}
+                                </h4>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                    isBanned
+                                      ? 'bg-red-950/70 border-red-500/40 text-red-300'
+                                      : 'bg-emerald-950/70 border-emerald-500/40 text-emerald-300'
+                                  }`}
+                                >
+                                  {usr.status || 'Active'}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-amber-950/60 border border-amber-500/40 text-amber-300 text-[10px] font-semibold">
+                                  {usr.package || 'No Package'}
+                                </span>
                               </div>
+                              <p className="text-xs text-slate-400 font-mono">
+                                {usr.email} • {usr.phone} • Code:{' '}
+                                <span className="text-cyan-400">
+                                  {usr.referralCode}
+                                </span>
+                              </p>
                             </div>
-                            {gateways[logoField] && (
+
+                            <div className="flex flex-wrap items-center gap-2">
                               <button
                                 type="button"
-                                onClick={() => setGateways(prev => ({ ...prev, [logoField]: "" }))}
-                                className="text-[10px] px-2 py-1 bg-red-950 text-red-300 border border-red-800 rounded-lg hover:bg-red-700 hover:text-white"
+                                onClick={() => {
+                                  const nextStatus = isBanned
+                                    ? 'Active'
+                                    : 'Banned';
+                                  const finalReason =
+                                    nextStatus === 'Banned'
+                                      ? draftReason.trim() ||
+                                        'Violation of platform terms & policy.'
+                                      : '';
+                                  setUsers((prev) =>
+                                    prev.map((u) =>
+                                      u.id === usr.id
+                                        ? {
+                                            ...u,
+                                            status: nextStatus,
+                                            banReason: finalReason
+                                          }
+                                        : u
+                                    )
+                                  );
+                                  syncDoc('users', usr.id, {
+                                    status: nextStatus,
+                                    banReason: finalReason
+                                  });
+                                  notify(
+                                    nextStatus === 'Banned'
+                                      ? `${usr.name} banned.`
+                                      : `${usr.name} unbanned!`,
+                                    nextStatus === 'Banned'
+                                      ? 'error'
+                                      : 'success'
+                                  );
+                                }}
+                                className={`px-3.5 py-2 text-xs font-bold rounded-lg text-white transition ${
+                                  isBanned
+                                    ? 'bg-emerald-600 hover:bg-emerald-500'
+                                    : 'bg-amber-600 hover:bg-amber-500'
+                                }`}
                               >
-                                Remove
+                                {isBanned ? '✓ Unban User' : '🚫 Ban User'}
                               </button>
-                            )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (usr.id === currentUserId) {
+                                    notify(
+                                      'Cannot delete the currently active preview user.',
+                                      'error'
+                                    );
+                                    return;
+                                  }
+                                  setUsers((prev) =>
+                                    prev.filter((u) => u.id !== usr.id)
+                                  );
+                                  removeDoc('users', usr.id);
+                                  notify(
+                                    `${usr.name} deleted permanently.`,
+                                    'info'
+                                  );
+                                }}
+                                className="px-3.5 py-2 bg-red-600/80 hover:bg-red-600 text-xs font-bold rounded-lg text-white transition"
+                              >
+                                🗑 Delete
+                              </button>
+                            </div>
                           </div>
 
-                          <div>
-                            <label className="block text-[11px] text-slate-400 mb-1">Upload PNG File</label>
+                          {/* Preset Ban Reasons & Custom Note */}
+                          <div className="space-y-2 pt-2 border-t border-slate-800/80">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[10px] font-semibold text-slate-400 uppercase mr-1">
+                                Preset Reasons:
+                              </span>
+                              {[
+                                'Fake TrxID',
+                                'Fake payment screenshot',
+                                'Multiple accounts',
+                                'Suspicious activity',
+                                'Policy violation'
+                              ].map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() =>
+                                    setBanReasonDrafts((prev) => ({
+                                      ...prev,
+                                      [usr.id]: preset
+                                    }))
+                                  }
+                                  className="px-2.5 py-1 rounded-full bg-slate-900 hover:bg-red-950/60 border border-slate-700 hover:border-red-500/40 text-[10px] font-semibold text-slate-300 hover:text-red-300 transition"
+                                >
+                                  {preset}
+                                </button>
+                              ))}
+                            </div>
                             <input
-                              type="file"
-                              accept="image/png,image/*"
-                              onChange={(e) => handleLogoFileUpload(prov.key, e.target.files?.[0])}
-                              className="w-full text-[11px] text-slate-300 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-blue-300 hover:file:bg-slate-700"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-[11px] text-slate-400 mb-1">Or Paste PNG URL</label>
-                            <input
-                              type="url"
-                              placeholder={`https://.../logo-${prov.key}.png`}
-                              value={gateways[logoField]?.startsWith('data:') ? '' : gateways[logoField] || ''}
+                              type="text"
+                              placeholder="Ban reason note (shown on user's Ban Card)..."
+                              value={draftReason}
                               onChange={(e) =>
-                                setGateways(prev => ({ ...prev, [logoField]: e.target.value.trim() }))
+                                setBanReasonDrafts((prev) => ({
+                                  ...prev,
+                                  [usr.id]: e.target.value
+                                }))
                               }
-                              className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-xs text-white"
+                              className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-xs text-red-200 placeholder-slate-500"
                             />
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-2 border-t border-slate-800">
+                            <div>
+                              <label className="text-[10px] text-slate-400 uppercase font-semibold">
+                                Deposit Wallet (৳)
+                              </label>
+                              <input
+                                type="number"
+                                value={usr.depositWallet}
+                                onChange={(e) =>
+                                  setUsers((prev) =>
+                                    prev.map((u) =>
+                                      u.id === usr.id
+                                        ? {
+                                            ...u,
+                                            depositWallet: Number(
+                                              e.target.value
+                                            )
+                                          }
+                                        : u
+                                    )
+                                  )
+                                }
+                                className="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-blue-400 font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] text-slate-400 uppercase font-semibold">
+                                Earnings Wallet (৳)
+                              </label>
+                              <input
+                                type="number"
+                                value={usr.earningsWallet}
+                                onChange={(e) =>
+                                  setUsers((prev) =>
+                                    prev.map((u) =>
+                                      u.id === usr.id
+                                        ? {
+                                            ...u,
+                                            earningsWallet: Number(
+                                              e.target.value
+                                            )
+                                          }
+                                        : u
+                                    )
+                                  )
+                                }
+                                className="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-emerald-400 font-mono"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                syncDoc('users', usr.id, {
+                                  depositWallet: Number(usr.depositWallet || 0),
+                                  earningsWallet: Number(
+                                    usr.earningsWallet || 0
+                                  )
+                                });
+                                notify(
+                                  `Updated balances for ${usr.name}!`,
+                                  'success'
+                                );
+                              }}
+                              className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg shadow-lg transition active:scale-95"
+                            >
+                              Update Balances
+                            </button>
                           </div>
                         </div>
                       );
                     })}
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2 border-t border-slate-800">
-                    <div>
-                      <label className="text-xs text-slate-400">bKash Personal Number</label>
-                      <input
-                        type="text"
-                        value={gateways.bkash}
-                        onChange={(e) => setGateways({ ...gateways, bkash: e.target.value })}
-                        className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-white font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-slate-400">Nagad Personal Number</label>
-                      <input
-                        type="text"
-                        value={gateways.nagad}
-                        onChange={(e) => setGateways({ ...gateways, nagad: e.target.value })}
-                        className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-white font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-slate-400">Rocket Personal Number</label>
-                      <input
-                        type="text"
-                        value={gateways.rocket}
-                        onChange={(e) => setGateways({ ...gateways, rocket: e.target.value })}
-                        className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-white font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-slate-400">Binance Pay ID</label>
-                      <input
-                        type="text"
-                        value={gateways.binance}
-                        onChange={(e) => setGateways({ ...gateways, binance: e.target.value })}
-                        className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-white font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-slate-400">Minimum Withdrawal (৳)</label>
-                      <input
-                        type="number"
-                        value={gateways.minWithdraw}
-                        onChange={(e) => setGateways({ ...gateways, minWithdraw: Number(e.target.value) })}
-                        className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-slate-400">Minimum Deposit (৳)</label>
-                      <input
-                        type="number"
-                        value={gateways.minDeposit}
-                        onChange={(e) => setGateways({ ...gateways, minDeposit: Number(e.target.value) })}
-                        className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-slate-400">Maximum Deposit (৳)</label>
-                      <input
-                        type="number"
-                        value={gateways.maxDeposit}
-                        onChange={(e) => setGateways({ ...gateways, maxDeposit: Number(e.target.value) })}
-                        className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-slate-400">Special Referral Code (10% Off)</label>
-                      <input
-                        type="text"
-                        value={gateways.specialReferral}
-                        onChange={(e) => setGateways({ ...gateways, specialReferral: e.target.value })}
-                        className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-white font-mono"
-                      />
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleSaveGateways}
-                    className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-sm font-bold rounded-xl text-white shadow-lg"
-                  >
-                    💾 Save All Settings &amp; PNG Logos
-                  </button>
                 </div>
               )}
 
-              {/* Admin Website Branding: Name, Subtitle & Custom Icon */}
-              {adminSubTab === 'branding' && (
-                <div className="bg-slate-900 border border-slate-800 p-4 md:p-6 rounded-2xl shadow-xl space-y-6">
+              {adminSubTab === 'gateways' && (
+                <div className="bg-[#0d1526] border border-slate-800 p-5 md:p-6 rounded-2xl shadow-xl space-y-6">
                   <div>
-                    <h3 className="text-lg font-semibold text-slate-200">
-                      Website Name, Subtitle &amp; Custom Icon
+                    <h3 className="text-lg font-semibold text-white">
+                      Payment Gateways, Branding & Limits
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      Customize your platform&apos;s brand name and upload an icon/logo. Updates Header, Footer, Browser Tab Title, and Favicon automatically.
+                      Configure deposit numbers, website logo, provider icons, and withdrawal rules.
                     </p>
                   </div>
 
-                  <div className="bg-slate-950 border border-slate-800 p-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="flex items-center gap-3">
-                      {branding.siteIcon ? (
-                        <img
-                          src={branding.siteIcon}
-                          alt="Website Icon Preview"
-                          className="w-12 h-12 rounded-xl object-contain bg-slate-900 border border-slate-700 p-1 shadow"
-                        />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                        bKash Personal Number
+                      </label>
+                      <input
+                        type="text"
+                        value={gateways.bkash}
+                        onChange={(e) =>
+                          setGateways({ ...gateways, bkash: e.target.value })
+                        }
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-amber-400 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                        Nagad Personal Number
+                      </label>
+                      <input
+                        type="text"
+                        value={gateways.nagad}
+                        onChange={(e) =>
+                          setGateways({ ...gateways, nagad: e.target.value })
+                        }
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-amber-400 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                        Rocket Personal Number
+                      </label>
+                      <input
+                        type="text"
+                        value={gateways.rocket}
+                        onChange={(e) =>
+                          setGateways({ ...gateways, rocket: e.target.value })
+                        }
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-amber-400 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                        Binance Pay ID (USDT)
+                      </label>
+                      <input
+                        type="text"
+                        value={gateways.binance}
+                        onChange={(e) =>
+                          setGateways({ ...gateways, binance: e.target.value })
+                        }
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                        Minimum Withdraw (৳)
+                      </label>
+                      <input
+                        type="number"
+                        value={gateways.minWithdraw}
+                        onChange={(e) =>
+                          setGateways({
+                            ...gateways,
+                            minWithdraw: Number(e.target.value)
+                          })
+                        }
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-emerald-400 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                        Special Referral Code (10% Off)
+                      </label>
+                      <input
+                        type="text"
+                        value={gateways.specialReferral}
+                        onChange={(e) =>
+                          setGateways({
+                            ...gateways,
+                            specialReferral: e.target.value
+                          })
+                        }
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-cyan-400 font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Website Logo Upload / URL Section */}
+                  <div className="pt-3 border-t border-slate-800 space-y-3">
+                    <h4 className="text-sm font-semibold text-slate-200">
+                      Website Logo (Header & Footer)
+                    </h4>
+                    <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                      {gateways.siteLogo ? (
+                        <div className="w-20 h-16 bg-slate-900 border border-slate-700 rounded-xl flex items-center justify-center p-2 shrink-0">
+                          <img
+                            src={gateways.siteLogo}
+                            alt="Website Logo Preview"
+                            className="max-h-full max-w-full object-contain"
+                          />
+                        </div>
                       ) : (
-                        <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white font-extrabold text-lg shadow">
-                          {(branding.siteName || 'K').charAt(0).toUpperCase()}
+                        <div className="w-20 h-16 bg-slate-900 border border-dashed border-slate-700 rounded-xl flex items-center justify-center text-[10px] text-slate-500 shrink-0">
+                          No Logo
                         </div>
                       )}
-                      <div>
-                        <p className="text-lg font-bold text-blue-400 leading-tight">
-                          {branding.siteName || 'Website Name'}
-                        </p>
-                        <p className="text-xs text-slate-400">
-                          {branding.siteSubtitleEn || 'Platform Subtitle'}
-                        </p>
+                      <div className="flex-1 w-full space-y-2.5">
+                        <input
+                          type="text"
+                          placeholder="Paste Website Logo PNG/JPG/SVG URL..."
+                          value={
+                            gateways.siteLogo?.startsWith('data:')
+                              ? ''
+                              : gateways.siteLogo || ''
+                          }
+                          onChange={(e) =>
+                            setGateways({
+                              ...gateways,
+                              siteLogo: e.target.value
+                            })
+                          }
+                          className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2.5 text-xs text-white font-mono"
+                        />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 text-xs font-semibold cursor-pointer transition">
+                            <span>📤</span>
+                            <span>Upload Website Logo</span>
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                const reader = new FileReader();
+                                reader.onload = () => {
+                                  setGateways((prev) => ({
+                                    ...prev,
+                                    siteLogo: reader.result
+                                  }));
+                                  notify('Website logo uploaded!', 'success');
+                                };
+                                reader.readAsDataURL(file);
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+                          {gateways.siteLogo && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setGateways((prev) => ({
+                                  ...prev,
+                                  siteLogo: ''
+                                }))
+                              }
+                              className="px-3 py-2 rounded-lg bg-red-950/60 hover:bg-red-900/60 border border-red-500/40 text-red-300 text-xs font-semibold transition"
+                            >
+                              Remove Logo
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
-                    <span className="text-[11px] px-3 py-1 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800 font-semibold self-start sm:self-center">
-                      Live Header Preview
-                    </span>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-xs text-slate-400 block mb-1">Website Name *</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. KODA Task"
-                        value={branding.siteName}
-                        onChange={(e) => setBranding(prev => ({ ...prev, siteName: e.target.value }))}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-white font-semibold focus:border-blue-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-slate-400 block mb-1">Footer Tagline</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Task-Based Earning Platform"
-                        value={branding.footerText}
-                        onChange={(e) => setBranding(prev => ({ ...prev, footerText: e.target.value }))}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-white focus:border-blue-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-slate-400 block mb-1">Header Subtitle (English)</label>
-                      <input
-                        type="text"
-                        placeholder="Membership-Based Task Platform"
-                        value={branding.siteSubtitleEn}
-                        onChange={(e) => setBranding(prev => ({ ...prev, siteSubtitleEn: e.target.value }))}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-white focus:border-blue-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-xs text-slate-400 block mb-1">Header Subtitle (বাংলা)</label>
-                      <input
-                        type="text"
-                        placeholder="মেম্বারশিপ ভিত্তিক টাস্ক প্ল্যাটফর্ম"
-                        value={branding.siteSubtitleBn}
-                        onChange={(e) => setBranding(prev => ({ ...prev, siteSubtitleBn: e.target.value }))}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-white focus:border-blue-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="bg-slate-950 border border-slate-800 p-4 rounded-xl space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-sm font-bold text-white">Website Icon / Logo (PNG, JPG, SVG)</p>
-                        <p className="text-[11px] text-slate-400">
-                          Displayed in the top navigation bar, footer, and browser tab favicon.
-                        </p>
-                      </div>
-                      {branding.siteIcon && (
-                        <button
-                          type="button"
-                          onClick={() => setBranding(prev => ({ ...prev, siteIcon: "" }))}
-                          className="px-3 py-1 bg-red-950 hover:bg-red-700 text-red-300 hover:text-white border border-red-800 rounded-lg text-xs font-semibold"
+                  {/* Provider Logo Upload / URL Section */}
+                  <div className="pt-3 border-t border-slate-800 space-y-3">
+                    <h4 className="text-sm font-semibold text-slate-200">
+                      Provider Logos (Upload PNG/JPG or Paste URL)
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      {[
+                        { key: 'bkashIcon', label: 'bKash Logo' },
+                        { key: 'nagadIcon', label: 'Nagad Logo' },
+                        { key: 'rocketIcon', label: 'Rocket Logo' }
+                      ].map((item) => (
+                        <div
+                          key={item.key}
+                          className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2.5"
                         >
-                          Remove Icon
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">Upload Icon File</label>
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/svg+xml,image/*"
-                          onChange={(e) => handleSiteIconUpload(e.target.files?.[0])}
-                          className="w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-blue-300 hover:file:bg-slate-700"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">Or Paste Direct Icon URL</label>
-                        <input
-                          type="url"
-                          placeholder="https://example.com/icon.png"
-                          value={branding.siteIcon?.startsWith('data:') ? '' : branding.siteIcon || ''}
-                          onChange={(e) => setBranding(prev => ({ ...prev, siteIcon: e.target.value.trim() }))}
-                          className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
-                        />
-                      </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-300">
+                              {item.label}
+                            </span>
+                            {gateways[item.key] && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setGateways((prev) => ({
+                                    ...prev,
+                                    [item.key]: ''
+                                  }))
+                                }
+                                className="text-[10px] text-red-400 hover:text-red-300 font-semibold"
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                          {gateways[item.key] && (
+                            <div className="h-16 bg-slate-900 border border-slate-800 rounded-lg flex items-center justify-center p-2">
+                              <img
+                                src={gateways[item.key]}
+                                alt={item.label}
+                                className="max-h-full max-w-full object-contain"
+                              />
+                            </div>
+                          )}
+                          <input
+                            type="text"
+                            placeholder="Paste PNG URL..."
+                            value={
+                              gateways[item.key]?.startsWith('data:')
+                                ? ''
+                                : gateways[item.key] || ''
+                            }
+                            onChange={(e) =>
+                              setGateways({
+                                ...gateways,
+                                [item.key]: e.target.value
+                              })
+                            }
+                            className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-xs text-white font-mono"
+                          />
+                          <label className="flex items-center justify-center gap-1.5 w-full py-2 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 text-xs font-semibold cursor-pointer transition">
+                            <span>📤</span>
+                            <span>Upload Logo File</span>
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                const reader = new FileReader();
+                                reader.onload = () => {
+                                  setGateways((prev) => ({
+                                    ...prev,
+                                    [item.key]: reader.result
+                                  }));
+                                  notify(`${item.label} uploaded!`, 'success');
+                                };
+                                reader.readAsDataURL(file);
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+                      ))}
                     </div>
                   </div>
-
                   <button
-                    type="button"
-                    onClick={handleSaveBranding}
-                    className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-sm font-bold rounded-xl text-white shadow-lg"
+                    onClick={() =>
+                      notify('All payment gateways, icons & limits saved!', 'success')
+                    }
+                    className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-sm font-bold rounded-xl text-white shadow-lg"
                   >
-                    💾 Save Website Name &amp; Icon
+                    Save All Settings & Gateways
                   </button>
                 </div>
               )}
             </div>
-
-          /* ==================== DASHBOARD ==================== */
+          ) : userData?.status === 'Banned' ? (
+            <div className="max-w-lg mx-auto my-8 bg-[#0d1526] border border-red-500/50 rounded-3xl p-6 md:p-8 text-center shadow-2xl space-y-5">
+              <div className="w-16 h-16 mx-auto rounded-2xl bg-red-950/80 border border-red-500/40 flex items-center justify-center text-3xl">
+                🚫
+              </div>
+              <div className="space-y-1.5">
+                <span className="inline-flex items-center px-3 py-1 rounded-full bg-red-950/80 border border-red-500/40 text-red-300 text-[10px] font-bold uppercase tracking-wider">
+                  Account Suspended
+                </span>
+                <h2 className="text-2xl font-extrabold text-red-400">
+                  Your Account Has Been Banned
+                </h2>
+                <p className="text-xs text-slate-400">
+                  আপনার অ্যাকাউন্টটি সাময়িকভাবে অথবা স্থায়ীভাবে সাসপেন্ড করা হয়েছে।
+                </p>
+              </div>
+              <div className="bg-red-950/30 border border-red-500/30 rounded-2xl p-4 text-left space-y-1">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-red-300">
+                  Reason for Ban / ব্যান করার কারণ
+                </p>
+                <p className="text-sm text-slate-100 font-medium">
+                  {userData?.banReason || 'Violation of platform terms & policy.'}
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+                <a
+                  href="https://t.me/Yours_support_admin"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 bg-sky-600 hover:bg-sky-500 text-white text-xs md:text-sm font-bold rounded-xl shadow-lg transition"
+                >
+                  <span>✈️</span>
+                  <span>Contact Telegram Support</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRole('admin');
+                    setAdminSubTab('users');
+                  }}
+                  className="w-full sm:w-auto px-5 py-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold rounded-xl transition"
+                >
+                  Manage in Admin Panel
+                </button>
+              </div>
+            </div>
           ) : activeTab === 'dashboard' ? (
             <div className="space-y-6">
-              {!user && (
-                <div className="bg-gradient-to-r from-blue-950/90 via-slate-900 to-indigo-950/90 border border-blue-800/50 p-5 md:p-6 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-xl">
-                  <div>
-                    <h2 className="text-lg md:text-xl font-bold text-white">
-                      Welcome to {branding.siteName || t[lang].brand}
-                    </h2>
-                    <p className="text-xs text-slate-300 mt-1">
-                      Sign in or create an account to activate a membership plan, complete daily tasks, and withdraw via bKash, Nagad, or Rocket.
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setShowAuthModal(true)}
-                    className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-xs font-bold rounded-xl text-white shadow-lg whitespace-nowrap"
-                  >
-                    {t[lang].login} / {t[lang].signup}
-                  </button>
-                </div>
-              )}
-
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-xl flex items-center space-x-4">
-                  <span className="text-3xl bg-blue-950 p-3 rounded-xl border border-blue-800">💳</span>
+                <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl shadow-xl flex items-center space-x-4">
+                  <span className="text-3xl bg-blue-950 p-3 rounded-xl border border-blue-800">
+                    💳
+                  </span>
                   <div>
                     <p className="text-xs text-slate-400">{t[lang].depositWallet}</p>
-                    <h3 className="text-2xl font-bold text-blue-400 mt-1">৳ {userData?.depositWallet || 0}</h3>
+                    <h3 className="text-2xl font-bold text-blue-400 mt-1 font-mono">
+                      ৳{(userData?.depositWallet || 0).toFixed(2)}
+                    </h3>
                   </div>
                 </div>
-                <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-xl flex items-center space-x-4">
-                  <span className="text-3xl bg-emerald-950 p-3 rounded-xl border border-emerald-800">💰</span>
+                <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl shadow-xl flex items-center space-x-4">
+                  <span className="text-3xl bg-emerald-950 p-3 rounded-xl border border-emerald-800">
+                    💰
+                  </span>
                   <div>
                     <p className="text-xs text-slate-400">{t[lang].earningsWallet}</p>
-                    <h3 className="text-2xl font-bold text-emerald-400 mt-1">৳ {userData?.earningsWallet || 0}</h3>
+                    <h3 className="text-2xl font-bold text-emerald-400 mt-1 font-mono">
+                      ৳{(userData?.earningsWallet || 0).toFixed(2)}
+                    </h3>
                   </div>
                 </div>
-                <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-xl flex items-center space-x-4">
-                  <span className="text-3xl bg-amber-950 p-3 rounded-xl border border-amber-800">⭐</span>
-                  <div className="min-w-0">
+                <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl shadow-xl flex items-center space-x-4">
+                  <span className="text-3xl bg-amber-950 p-3 rounded-xl border border-amber-800">
+                    ⭐
+                  </span>
+                  <div>
                     <p className="text-xs text-slate-400">{t[lang].activePackage}</p>
                     <h3 className="text-base md:text-lg font-bold text-amber-400 mt-1 truncate">
                       {userData?.package || t[lang].noPackage}
                     </h3>
-                    {activeUserPackage && (
-                      <p className="text-[11px] text-slate-400">
-                        Daily Quota: <span className="text-emerald-400 font-bold">{tasksCompletedLast24h}/{dailyTaskLimit}</span>
-                      </p>
-                    )}
                   </div>
                 </div>
               </div>
-
-              <div className="bg-slate-900 border border-slate-800 p-5 md:p-6 rounded-2xl shadow-xl space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-lg font-semibold text-slate-200">Available Tasks</h3>
-                    <p className="text-xs text-slate-400">
-                      {activeUserPackage
-                        ? `${activeUserPackage.name} Plan: ${remainingDailyQuota} of ${dailyTaskLimit} tasks remaining today.`
-                        : 'Activate a membership plan to unlock daily tasks.'}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setActiveTab('tasks')}
-                    className="text-xs text-blue-400 hover:text-blue-300 font-semibold self-start sm:self-auto"
-                  >
-                    View All Tasks →
-                  </button>
-                </div>
-
-                <div className="space-y-3">
-                  {visibleTasks.slice(0, 5).map(task => {
-                    const locked = isTaskLocked(task.id);
-                    const remaining = getRemainingTime(task.id);
-                    const tierOk = meetsTierRequirement(task.minTier);
-                    return (
-                      <div
-                        key={task.id}
-                        className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-950 p-4 rounded-xl border border-slate-800 gap-3"
-                      >
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[10px] px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800 font-semibold">
-                              {task.platform || 'Task'}
-                            </span>
-                            <h4 className="font-medium text-slate-200 text-sm md:text-base">
-                              {lang === 'bn' && task.titleBn ? task.titleBn : task.title}
-                            </h4>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-3">
-                            <span className="text-xs text-emerald-400 font-bold">Reward: ৳{task.reward}</span>
-                            <span className="text-xs text-amber-400 bg-amber-950/50 px-2 py-0.5 rounded border border-amber-800/50">
-                              ⏱️ {task.timerSec}s
-                            </span>
-                            {task.minTier && task.minTier !== 'Any' && (
-                              <span className="text-[11px] text-purple-300">Min: {task.minTier}</span>
-                            )}
-                          </div>
-                        </div>
-                        {locked ? (
-                          <div className="text-right">
-                            <span className="px-4 py-2 bg-slate-800 text-slate-400 text-xs font-semibold rounded-xl border border-slate-700 block">
-                              Completed ✓
-                            </span>
-                            <span className="text-[10px] text-amber-400 mt-1 block">{remaining}</span>
-                          </div>
-                        ) : (
-                          <button
-                            onClick={() => handleStartTask(task)}
-                            disabled={!tierOk && Boolean(userData?.package)}
-                            className={`w-full sm:w-auto px-5 py-2.5 text-xs font-semibold rounded-xl shadow whitespace-nowrap transition ${
-                              tierOk || !userData?.package
-                                ? 'bg-blue-600 hover:bg-blue-700 text-white'
-                                : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                            }`}
-                          >
-                            {tierOk || !userData?.package ? 'Start Task' : `Requires ${task.minTier}`}
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+              {renderDailyVerificationTasks()}
             </div>
-
-          /* ==================== TASKS ==================== */
           ) : activeTab === 'tasks' ? (
-            <div className="space-y-6">
-              <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                <div>
-                  <h2 className="text-xl font-bold text-white">Daily Task Center</h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Complete tasks within your active membership daily quota. Cooldown resets every 24 hours.
-                  </p>
-                </div>
-                <div className="bg-slate-950 border border-slate-800 px-4 py-2.5 rounded-xl text-right">
-                  <p className="text-[10px] text-slate-400 uppercase tracking-wider">Daily Task Quota</p>
-                  <p className="text-lg font-extrabold text-emerald-400">
-                    {tasksCompletedLast24h} / {dailyTaskLimit || 0}{' '}
-                    <span className="text-xs font-normal text-slate-400">
-                      ({activeUserPackage ? activeUserPackage.name : 'No Plan'})
-                    </span>
-                  </p>
-                </div>
-              </div>
-
-              <div className="bg-slate-900 border border-slate-800 p-5 md:p-6 rounded-2xl shadow-xl space-y-3">
-                {visibleTasks.length === 0 ? (
-                  <p className="text-xs text-slate-400 text-center py-8">No active tasks available right now.</p>
-                ) : (
-                  visibleTasks.map(task => {
-                    const locked = isTaskLocked(task.id);
-                    const remaining = getRemainingTime(task.id);
-                    const tierOk = meetsTierRequirement(task.minTier);
-                    return (
-                      <div
-                        key={task.id}
-                        className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-950 p-4 rounded-xl border border-slate-800 gap-3"
-                      >
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[10px] px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800 font-semibold">
-                              {task.platform || 'Task'}
-                            </span>
-                            <h4 className="font-semibold text-slate-100 text-sm md:text-base">
-                              {lang === 'bn' && task.titleBn ? task.titleBn : task.title}
-                            </h4>
-                            {task.verificationMode === 'proof' && (
-                              <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800">
-                                Proof Required
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs text-slate-400">{task.instructions}</p>
-                          <div className="flex flex-wrap items-center gap-3 pt-0.5">
-                            <span className="text-xs text-emerald-400 font-bold">Reward: ৳{task.reward}</span>
-                            <span className="text-xs text-amber-400 bg-amber-950/50 px-2 py-0.5 rounded border border-amber-800/50">
-                              ⏱️ {task.timerSec} Seconds
-                            </span>
-                            <a
-                              href={task.link}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-xs text-indigo-400 underline hover:text-indigo-300"
-                            >
-                              Visit Link ↗
-                            </a>
-                          </div>
-                        </div>
-
-                        {locked ? (
-                          <div className="text-right">
-                            <span className="px-4 py-2 bg-slate-800 text-slate-400 text-xs font-semibold rounded-xl border border-slate-700 block">
-                              Completed ✓
-                            </span>
-                            <span className="text-[10px] text-amber-400 mt-1 block">{remaining}</span>
-                          </div>
-                        ) : (
-                          <button
-                            onClick={() => handleStartTask(task)}
-                            disabled={!tierOk && Boolean(userData?.package)}
-                            className={`w-full sm:w-auto px-5 py-2.5 text-xs font-semibold rounded-xl shadow whitespace-nowrap transition ${
-                              tierOk || !userData?.package
-                                ? 'bg-blue-600 hover:bg-blue-700 text-white'
-                                : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                            }`}
-                          >
-                            {tierOk || !userData?.package ? 'Start Task' : `Requires ${task.minTier}`}
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-
-          /* ==================== MEMBERSHIP ==================== */
+            renderDailyVerificationTasks()
           ) : activeTab === 'membership' ? (
             <div className="space-y-6">
-              <div className="text-center max-w-2xl mx-auto mb-6">
-                <h2 className="text-2xl md:text-3xl font-bold text-amber-400 mb-2">Select Membership Plan</h2>
+              <div className="text-center max-w-2xl mx-auto">
+                <h2 className="text-2xl md:text-3xl font-bold text-amber-400 mb-2">
+                  Select Membership Plan
+                </h2>
                 <p className="text-xs md:text-sm text-slate-400">
-                  Choose a tier that fits your daily availability. Upgrades take effect immediately and daily task quota resets every 24 hours.
+                  Choose a tier that fits your daily availability. Upgrades take effect immediately and quota resets every 24 hours.
                 </p>
-                {userData?.referredBy &&
-                  userData.referredBy.toLowerCase() === (gateways.specialReferral || "KODA777").toLowerCase() && (
-                    <div className="mt-3 inline-block bg-emerald-950 text-emerald-400 px-4 py-1.5 rounded-full text-xs font-bold border border-emerald-800">
-                      🎉 Special Referral Applied: 10% Discount on All Memberships!
-                    </div>
-                  )}
               </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                {packages.map((pkg, idx) => {
-                  const hasDiscount =
-                    userData?.referredBy &&
-                    userData.referredBy.toLowerCase() === (gateways.specialReferral || "KODA777").toLowerCase();
-                  const effectivePrice = hasDiscount ? Math.round(pkg.price * 0.9) : pkg.price;
-                  const isCurrent = userData?.package === pkg.name;
-
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                {packages.map((pkg) => {
+                  const isActive = userData?.package === pkg.name;
                   return (
                     <div
-                      key={pkg.id || idx}
-                      className={`bg-slate-900 border rounded-2xl p-6 flex flex-col justify-between space-y-6 transition shadow-xl ${
-                        isCurrent ? 'border-emerald-500 ring-1 ring-emerald-500/40' : 'border-slate-800 hover:border-amber-500/50'
+                      key={pkg.id}
+                      className={`bg-[#0d1526] border rounded-2xl p-5 flex flex-col justify-between space-y-5 shadow-xl ${
+                        isActive ? 'border-emerald-500/60' : 'border-slate-800'
                       }`}
                     >
                       <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-xl font-bold text-slate-100">{pkg.name}</h3>
-                          {isCurrent && (
-                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700 font-bold">
+                        <div className="flex justify-between items-center">
+                          <h3 className="text-lg font-bold text-white">{pkg.name}</h3>
+                          {isActive && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-500/40 font-bold">
                               Active
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-slate-400 mt-1 min-h-[32px]">{pkg.desc}</p>
-
-                        <div className="my-5">
-                          {hasDiscount ? (
-                            <div>
-                              <span className="text-lg text-slate-500 line-through mr-2">৳{pkg.price}</span>
-                              <span className="text-3xl font-extrabold text-emerald-400">৳{effectivePrice}</span>
-                            </div>
-                          ) : (
-                            <span className="text-3xl font-extrabold text-amber-400">৳{pkg.price}</span>
-                          )}
-                          <span className="text-xs text-slate-400"> / {pkg.validity}</span>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2 bg-slate-950 p-3 rounded-xl border border-slate-800/80 mb-5 text-center">
+                        <p className="text-xs text-slate-400 mt-1">{pkg.desc}</p>
+                        <p className="text-3xl font-extrabold text-amber-400 mt-4">
+                          ৳{pkg.price}
+                          <span className="text-xs text-slate-400 font-normal">
+                            {' '}
+                            / {pkg.validity}
+                          </span>
+                        </p>
+                        <div className="grid grid-cols-2 gap-2 bg-slate-950 p-3 rounded-xl border border-slate-800 mt-4 text-center">
                           <div>
-                            <p className="text-[10px] text-slate-400 uppercase tracking-wider">Daily Limit</p>
-                            <p className="text-sm font-bold text-slate-200 mt-0.5">{pkg.dailyTasks} Tasks</p>
+                            <p className="text-[10px] text-slate-400 uppercase">
+                              Daily Tasks
+                            </p>
+                            <p className="text-sm font-bold text-white">
+                              {pkg.dailyTasks} Tasks
+                            </p>
                           </div>
                           <div>
-                            <p className="text-[10px] text-slate-400 uppercase tracking-wider">Daily Potential</p>
-                            <p className="text-sm font-bold text-emerald-400 mt-0.5">৳{pkg.dailyPotential}</p>
+                            <p className="text-[10px] text-slate-400 uppercase">
+                              Daily Cap
+                            </p>
+                            <p className="text-sm font-bold text-emerald-400">
+                              ৳{pkg.dailyPotential}
+                            </p>
                           </div>
                         </div>
-
-                        <div className="space-y-2">
-                          {pkg.features?.map((feat, fIdx) => (
-                            <div key={fIdx} className="flex items-start space-x-2 text-xs text-slate-300">
+                        <div className="space-y-1.5 mt-4">
+                          {pkg.features?.map((feat, idx) => (
+                            <div
+                              key={idx}
+                              className="flex items-center gap-2 text-xs text-slate-300"
+                            >
                               <span className="text-emerald-400 font-bold">✓</span>
                               <span>{feat}</span>
                             </div>
                           ))}
                         </div>
                       </div>
-
                       <button
                         onClick={() => handleBuyPackage(pkg)}
-                        className="w-full py-3 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-500 hover:to-amber-600 rounded-xl font-bold text-white text-sm shadow-lg transition"
+                        className="w-full py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 text-xs font-extrabold rounded-xl"
                       >
-                        {isCurrent ? 'Active Plan ✓' : `Activate for ৳${effectivePrice} >`}
+                        {isActive ? 'Active Plan' : `Activate for ৳${pkg.price}`}
                       </button>
                     </div>
                   );
                 })}
               </div>
             </div>
-
-          /* ==================== DEPOSIT ==================== */
           ) : activeTab === 'deposit' ? (
             <div className="space-y-6 max-w-5xl mx-auto">
-              <div>
-                <p className="text-xs text-blue-400 font-medium">
-                  Manual Gateway • Personal Account Verification • Payment Screenshot Required
-                </p>
-                <h2 className="text-2xl md:text-3xl font-bold text-white tracking-wide mt-1">
-                  Deposit Verification Gateway
-                </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Send funds to our verified personal mobile banking line, attach your payment screenshot (SS), and submit your TrxID.
-                </p>
-              </div>
-
-              <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl">
+              <div className="bg-[#0d1526] border border-slate-800/80 rounded-2xl p-5 md:p-7 shadow-2xl space-y-6">
+                {/* Header */}
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
                   <div>
-                    <label className="text-xs text-slate-400 block mb-2 font-medium">1. Select Financial Provider</label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      {[
-                        { name: 'bKash', badge: 'Instant', color: '#E2136E', bar: 'border-t-[#E2136E]', badgeCls: 'bg-pink-600/20 text-pink-400 border-pink-600/50' },
-                        { name: 'Nagad', badge: 'Fast', color: '#F6921E', bar: 'border-t-[#F6921E]', badgeCls: 'bg-orange-500/20 text-orange-400 border-orange-500/50' },
-                        { name: 'Rocket', badge: 'Verified', color: '#8C3494', bar: 'border-t-[#8C3494]', badgeCls: 'bg-purple-600/20 text-purple-400 border-purple-600/50' }
-                      ].map(g => {
-                        const selected = depositMethod === g.name;
-                        const num = gateways[g.name.toLowerCase()] || gateways.bkash;
-                        return (
-                          <button
-                            type="button"
-                            key={g.name}
-                            onClick={() => setDepositMethod(g.name)}
-                            style={selected ? { borderColor: g.color, boxShadow: `0 0 18px ${g.color}55` } : undefined}
-                            className={`text-left rounded-2xl border border-t-4 bg-slate-900 p-4 transition space-y-3 ${
-                              selected ? '' : `border-slate-800 ${g.bar} hover:bg-slate-800/60`
-                            }`}
-                          >
-                            <div className="flex items-center gap-3">
-                              <div className="w-16 h-16 shrink-0 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-center p-2">
-                                {renderProviderLogo(g.name, "w-full h-full", true)}
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <p className="text-sm font-bold text-white truncate">{g.name}</p>
-                                <p className="text-[11px] text-slate-400 truncate">Personal / Send Money</p>
-                              </div>
-                              <div className="flex flex-col items-end gap-1.5 shrink-0">
-                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${g.badgeCls}`}>
-                                  {g.badge}
-                                </span>
-                                {selected && (
-                                  <span
-                                    style={{ backgroundColor: g.color }}
-                                    className="w-5 h-5 rounded-full text-white text-[11px] font-bold flex items-center justify-center"
-                                  >
-                                    ✓
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                            <div className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5">
-                              <span className="text-sm font-extrabold font-mono tracking-wider text-yellow-400">{num}</span>
-                            </div>
-                            <p className="text-[11px] text-slate-500">
-                              Min ৳{(Number(gateways.minDeposit) || 200).toLocaleString()} • Max ৳{(Number(gateways.maxDeposit) || 50000).toLocaleString()}
-                            </p>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-6">
-                  <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
-                    <div className="flex justify-between items-center">
-                      <span className="text-xs text-slate-400">Official {depositMethod} Personal Line:</span>
-                      <span className="text-xs text-emerald-400 font-semibold flex items-center space-x-1">
-                        <span>●</span>
-                        <span>Verified Active</span>
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center bg-slate-900 p-3 rounded-xl border border-slate-800">
-                      <span className="text-lg md:text-xl font-extrabold font-mono text-white tracking-wider">
-                        {gateways[depositMethod.toLowerCase()] || gateways.bkash}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => copyToClipboard(gateways[depositMethod.toLowerCase()] || gateways.bkash)}
-                        className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs rounded-lg text-white font-medium flex items-center space-x-1 border border-slate-700"
-                      >
-                        <span>📋</span>
-                        <span>Copy</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2 text-xs text-slate-400">
-                    <p className="text-slate-300 font-semibold mb-1">Instructions:</p>
-                    <p>01. Open your {depositMethod} App and choose <strong className="text-slate-200">Send Money</strong>.</p>
-                    <p>
-                      02. Send exact amount to{' '}
-                      <strong className="text-blue-400 font-mono">
-                        {gateways[depositMethod.toLowerCase()] || gateways.bkash}
-                      </strong>.
+                    <h2 className="text-xl md:text-2xl font-extrabold text-white tracking-tight">
+                      Deposit to Deposit Wallet
+                    </h2>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Approved deposits credit Deposit Wallet for membership purchases.
                     </p>
-                    <p>
-                      03. Take a <strong className="text-slate-200">Payment Screenshot (SS)</strong>, copy your{' '}
-                      <strong className="text-slate-200">Transaction ID (TrxID)</strong>, and submit on the right.
-                    </p>
+                  </div>
+                  <div className="px-4 py-1.5 rounded-full bg-amber-950/60 border border-amber-500/40 text-amber-300 text-xs font-extrabold font-mono whitespace-nowrap">
+                    Deposit Wallet: ৳{(userData?.depositWallet || 0).toFixed(2)}
                   </div>
                 </div>
 
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl">
-                  <form onSubmit={handleDepositSubmit} className="space-y-4">
+                {/* 3 Provider Cards */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {[
+                    {
+                      id: 'bKash',
+                      label: 'bKash',
+                      sub: 'Personal / Send Money',
+                      badge: 'Instant',
+                      number: gateways.bkash,
+                      borderActive: 'border-pink-500 ring-1 ring-pink-500/40',
+                      topBar: 'border-t-pink-500',
+                      badgeCls: 'bg-pink-950/80 text-pink-300 border-pink-500/40',
+                      checkCls: 'bg-pink-500 text-white',
+                      boxCls: 'bg-pink-950/20 border-pink-500/40',
+                      iconUrl: gateways.bkashIcon,
+                      logo: (
+                        <svg viewBox="0 0 40 40" className="w-11 h-11" fill="none">
+                          <path d="M21.5 6L12 18.5L22.5 21L21.5 6Z" fill="#ec4899" />
+                          <path d="M22.5 21L31 18L21.5 6L22.5 21Z" fill="#f472b6" />
+                          <path d="M12 18.5L9 31L22.5 21L12 18.5Z" fill="#db2777" />
+                          <path d="M22.5 21L19 34L31 18L22.5 21Z" fill="#be185d" />
+                        </svg>
+                      )
+                    },
+                    {
+                      id: 'Nagad',
+                      label: 'Nagad',
+                      sub: 'Personal / Send Money',
+                      badge: 'Fast',
+                      number: gateways.nagad,
+                      borderActive: 'border-amber-500 ring-1 ring-amber-500/40',
+                      topBar: 'border-t-amber-500',
+                      badgeCls: 'bg-amber-950/80 text-amber-300 border-amber-500/40',
+                      checkCls: 'bg-amber-500 text-slate-950',
+                      boxCls: 'bg-amber-950/20 border-amber-500/40',
+                      iconUrl: gateways.nagadIcon,
+                      logo: (
+                        <svg viewBox="0 0 40 40" className="w-11 h-11" fill="none">
+                          <circle cx="20" cy="20" r="14" stroke="#f97316" strokeWidth="3.5" />
+                          <path d="M14 23C15.5 16.5 24.5 16.5 26 23" stroke="#fbbf24" strokeWidth="3" strokeLinecap="round" />
+                          <circle cx="20" cy="14" r="2.5" fill="#fb923c" />
+                        </svg>
+                      )
+                    },
+                    {
+                      id: 'Rocket',
+                      label: 'Rocket',
+                      sub: 'Personal / Send Money',
+                      badge: 'Verified',
+                      number: gateways.rocket,
+                      borderActive: 'border-purple-500 ring-1 ring-purple-500/40',
+                      topBar: 'border-t-purple-500',
+                      badgeCls: 'bg-purple-950/80 text-purple-300 border-purple-500/40',
+                      checkCls: 'bg-purple-500 text-white',
+                      boxCls: 'bg-purple-950/20 border-purple-500/40',
+                      iconUrl: gateways.rocketIcon,
+                      logo: (
+                        <svg viewBox="0 0 40 40" className="w-11 h-11" fill="none">
+                          <path d="M26 10C20 11 14 17 13 23L17 27C23 26 29 20 30 14L26 10Z" fill="#a855f7" />
+                          <path d="M13 23L9 27L13 27L13 23Z" fill="#c084fc" />
+                          <path d="M17 27L13 31L13 27L17 27Z" fill="#c084fc" />
+                          <circle cx="22.5" cy="17.5" r="2.5" fill="#f3e8ff" />
+                        </svg>
+                      )
+                    }
+                  ].map((provider) => {
+                    const isSelected = depositMethod === provider.id;
+                    return (
+                      <button
+                        key={provider.id}
+                        type="button"
+                        onClick={() => setDepositMethod(provider.id)}
+                        className={`text-left bg-[#09111f] rounded-2xl p-4 border-t-4 border transition space-y-3 ${provider.topBar} ${
+                          isSelected
+                            ? provider.borderActive
+                            : 'border-slate-800 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-20 h-14 rounded-xl bg-slate-800/90 border border-slate-700/70 flex items-center justify-center shrink-0 overflow-hidden p-1.5">
+                              {provider.iconUrl ? (
+                                <img
+                                  src={provider.iconUrl}
+                                  alt={provider.label}
+                                  className="w-full h-full object-contain"
+                                />
+                              ) : (
+                                provider.logo
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-white truncate">
+                                {provider.label}
+                              </p>
+                              <p className="text-[11px] text-slate-400 truncate">
+                                {provider.sub}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${provider.badgeCls}`}
+                            >
+                              {provider.badge}
+                            </span>
+                            {isSelected && (
+                              <span
+                                className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${provider.checkCls}`}
+                              >
+                                ✓
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="bg-slate-950/90 border border-slate-800 rounded-xl px-3.5 py-2 font-mono text-sm font-bold text-amber-400 tracking-wide">
+                          {provider.number}
+                        </div>
+                        <p className="text-[11px] text-slate-400">
+                          Min ৳200 • Max ৳50,000
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Highlighted Selected Provider Info Box */}
+                {(() => {
+                  const activeNumber =
+                    gateways[depositMethod.toLowerCase()] || gateways.bkash;
+                  const activeIconUrl =
+                    gateways[`${depositMethod.toLowerCase()}Icon`] || '';
+                  const accentClass =
+                    depositMethod === 'bKash'
+                      ? 'bg-pink-950/20 border-pink-500/40'
+                      : depositMethod === 'Nagad'
+                      ? 'bg-amber-950/20 border-amber-500/40'
+                      : 'bg-purple-950/20 border-purple-500/40';
+                  return (
+                    <div
+                      className={`rounded-2xl border p-4 md:p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 ${accentClass}`}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-2.5">
+                          {activeIconUrl && (
+                            <img
+                              src={activeIconUrl}
+                              alt={depositMethod}
+                              className="w-7 h-7 rounded object-contain bg-slate-900/70 p-0.5 border border-slate-700/60"
+                            />
+                          )}
+                          <span className="text-sm font-extrabold text-white">
+                            {depositMethod}
+                          </span>
+                          <span className="text-xs text-slate-400">
+                            (Personal / Send Money)
+                          </span>
+                        </div>
+                        <p className="text-xs text-amber-300 font-medium">
+                          {depositMethod} App থেকে Send Money করে সঠিক TrxID এবং পেমেন্ট স্ক্রিনশট জমা দিন।
+                        </p>
+                        <p className="text-base font-extrabold font-mono text-white tracking-wider">
+                          {activeNumber}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(activeNumber)}
+                        className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold whitespace-nowrap shadow-lg transition active:scale-95"
+                      >
+                        📋 Copy Number
+                      </button>
+                    </div>
+                  );
+                })()}
+
+                {/* 2-Column Deposit Form */}
+                <form onSubmit={handleDepositSubmit} className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <label className="text-xs text-slate-300 block mb-2 font-semibold">
-                        2. Submit Transaction Reference &amp; Payment SS
+                      <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                        Deposit Amount (BDT)
                       </label>
-                      <label className="text-[11px] text-slate-400 block mb-1">Target Membership Tier (Optional)</label>
+                      <input
+                        type="number"
+                        required
+                        placeholder="1000"
+                        value={depositAmount}
+                        onChange={(e) => setDepositAmount(e.target.value)}
+                        className="w-full bg-[#070d18] border border-slate-800 focus:border-amber-500/60 focus:outline-none rounded-xl p-3 text-sm text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                        Sender Wallet Number
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="01755998866"
+                        value={senderPhone}
+                        onChange={(e) => setSenderPhone(e.target.value)}
+                        className="w-full bg-[#070d18] border border-slate-800 focus:border-amber-500/60 focus:outline-none rounded-xl p-3 text-sm text-white font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                        Transaction ID (TrxID)
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="E.G., BKS9482012"
+                        value={depositTrxId}
+                        onChange={(e) => setDepositTrxId(e.target.value)}
+                        className="w-full bg-[#070d18] border border-slate-800 focus:border-amber-500/60 focus:outline-none rounded-xl p-3 text-sm text-white font-mono uppercase"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                        Target Membership Tier (Optional)
+                      </label>
                       <select
                         value={targetTier}
                         onChange={(e) => setTargetTier(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white focus:border-blue-500 focus:outline-none"
+                        className="w-full bg-[#070d18] border border-slate-800 focus:border-amber-500/60 focus:outline-none rounded-xl p-3 text-sm text-white"
                       >
                         <option value="Direct Balance">Direct Balance</option>
-                        {packages.map(p => (
+                        {packages.map((p) => (
                           <option key={p.id} value={`${p.name} — ৳${p.price}`}>
-                            {p.name} — ৳{p.price} ({p.dailyTasks} Daily Tasks)
+                            {p.name} — ৳{p.price}
                           </option>
                         ))}
                       </select>
                     </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-xs text-slate-400 block mb-1">Sender Mobile Number *</label>
-                        <input
-                          type="text"
-                          required
-                          placeholder="01700000000"
-                          value={senderPhone}
-                          onChange={(e) => setSenderPhone(e.target.value)}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-sm text-white focus:border-blue-500 focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs text-slate-400 block mb-1">Deposit Amount (BDT) *</label>
-                        <input
-                          type="number"
-                          required
-                          min={Number(gateways.minDeposit) || 200}
-                          max={Number(gateways.maxDeposit) || 50000}
-                          placeholder={String(Number(gateways.minDeposit) || 200)}
-                          value={depositAmount}
-                          onChange={(e) => setDepositAmount(e.target.value)}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-sm text-white focus:border-blue-500 focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="text-xs text-slate-400 block mb-1">Transaction ID (TrxID) *</label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="e.g. BKX98421M"
-                        value={depositTrxId}
-                        onChange={(e) => setDepositTrxId(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-sm text-white font-mono uppercase focus:border-blue-500 focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-xs text-slate-400 block mb-1">
-                        Payment Screenshot (SS) <span className="text-red-400">* Required</span>
-                      </label>
-                      <div className="bg-slate-950 border border-dashed border-slate-700 hover:border-blue-500 rounded-xl p-3 transition">
-                        {depositScreenshot ? (
-                          <div className="flex items-center justify-between gap-3">
-                            <div className="flex items-center gap-3 min-w-0">
-                              <img
-                                src={depositScreenshot}
-                                alt="Preview SS"
-                                className="w-12 h-12 rounded-lg object-cover border border-slate-700 shrink-0"
-                              />
-                              <div className="min-w-0">
-                                <p className="text-xs font-semibold text-emerald-400 truncate">
-                                  ✓ {depositScreenshotName || 'Screenshot attached'}
-                                </p>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setPreviewScreenshotModal({
-                                      src: depositScreenshot,
-                                      title: 'Attached Payment Screenshot',
-                                      subtitle: depositScreenshotName
-                                    })
-                                  }
-                                  className="text-[11px] text-cyan-400 underline"
-                                >
-                                  Preview full image
-                                </button>
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDepositScreenshot('');
-                                setDepositScreenshotName('');
-                              }}
-                              className="px-2.5 py-1 bg-red-950 text-red-300 border border-red-800 rounded-lg text-[11px] font-semibold"
-                            >
-                              Remove
-                            </button>
-                          </div>
-                        ) : (
-                          <label className="flex flex-col items-center justify-center py-2 cursor-pointer text-center">
-                            <span className="text-lg">📸</span>
-                            <span className="text-xs font-semibold text-blue-400 mt-1">
-                              Click to Upload Payment Screenshot (PNG / JPG)
-                            </span>
-                            <span className="text-[10px] text-slate-500 mt-0.5">
-                              Required for Admin TrxID verification
-                            </span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              onChange={handleDepositScreenshotChange}
-                              className="hidden"
-                            />
-                          </label>
-                        )}
-                      </div>
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={submittingDeposit}
-                      className="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-60 rounded-xl font-bold text-white text-sm shadow-lg transition"
-                    >
-                      {submittingDeposit ? 'Submitting...' : '🛡️ Submit Deposit & Payment SS'}
-                    </button>
-                  </form>
-                </div>
-              </div>
-
-              <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-4">
-                <h3 className="text-lg font-semibold text-slate-200">Deposit Audit Log</h3>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs text-slate-300">
-                    <thead>
-                      <tr className="border-b border-slate-800 text-slate-400 uppercase tracking-wider text-[10px]">
-                        <th className="py-3 px-4">SL</th>
-                        <th className="py-3 px-4">Date &amp; Time</th>
-                        <th className="py-3 px-4">TrxID</th>
-                        <th className="py-3 px-4">Method</th>
-                        <th className="py-3 px-4">Sender Phone</th>
-                        <th className="py-3 px-4">Amount</th>
-                        <th className="py-3 px-4">Payment SS</th>
-                        <th className="py-3 px-4">Status</th>
-                        <th className="py-3 px-4">Admin Note</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/60 font-mono">
-                      {orderedMyDeposits.length === 0 ? (
-                        <tr>
-                          <td colSpan="9" className="text-center py-8 text-slate-500 font-sans">
-                            No deposits recorded yet.
-                          </td>
-                        </tr>
-                      ) : (
-                        orderedMyDeposits.map(d => {
-                          const label = isProcessingStatus(d.status) ? 'Processing' : d.status;
-                          return (
-                            <tr key={d.id} className="hover:bg-slate-950/50 transition">
-                              <td className="py-3.5 px-4 text-indigo-400 font-bold">#{d.serialNo}</td>
-                              <td className="py-3.5 px-4 text-slate-400 font-sans whitespace-nowrap">
-                                {formatRecordDateTime(d)}
-                              </td>
-                              <td className="py-3.5 px-4 text-white font-bold">{d.trxId}</td>
-                              <td className="py-3.5 px-4 font-sans">
-                                <span className="inline-flex items-center gap-1.5">
-                                  {renderProviderLogo(d.method, "w-4 h-4")}
-                                  <span>{d.method}</span>
-                                </span>
-                              </td>
-                              <td className="py-3.5 px-4 text-slate-300">{d.senderPhone || '—'}</td>
-                              <td className="py-3.5 px-4 text-emerald-400 font-bold font-sans">৳{d.amount}</td>
-                              <td className="py-3.5 px-4 font-sans">
-                                {d.screenshot ? (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setPreviewScreenshotModal({
-                                        src: d.screenshot,
-                                        title: `SL #${d.serialNo} • ${d.method} Payment Proof • ৳${d.amount}`,
-                                        subtitle: `TrxID: ${d.trxId} | Status: ${label} | ${formatRecordDateTime(d)}`
-                                      })
-                                    }
-                                    className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-cyan-400 rounded-lg border border-slate-700 text-[11px] font-semibold"
-                                  >
-                                    🖼️ View SS
-                                  </button>
-                                ) : (
-                                  <span className="text-slate-500">—</span>
-                                )}
-                              </td>
-                              <td className="py-3.5 px-4 font-sans font-semibold">
-                                <span
-                                  className={
-                                    label === 'Approved'
-                                      ? 'text-emerald-400'
-                                      : label === 'Rejected'
-                                      ? 'text-red-400'
-                                      : 'text-amber-400'
-                                  }
-                                >
-                                  {label}
-                                </span>
-                              </td>
-                              <td className="py-3.5 px-4 text-slate-400 font-sans">{d.adminNote || '—'}</td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-
-          /* ==================== WITHDRAW ==================== */
-          ) : activeTab === 'withdraw' ? (
-            <div className="space-y-6 max-w-4xl mx-auto">
-              <div>
-                <p className="text-xs text-blue-400 font-medium">
-                  Mobile Banking Disbursement • bKash / Nagad / Rocket • Zero Unjustified Holds
-                </p>
-                <h2 className="text-2xl md:text-3xl font-bold text-white tracking-wide mt-1">
-                  Wallet Cashout Gateway
-                </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Transfer earnings directly to your personal mobile banking account.
-                </p>
-              </div>
-
-              {!userData?.package && (
-                <div className="bg-amber-950/80 border border-amber-800 text-amber-200 p-4 rounded-xl text-xs flex items-center justify-between gap-2">
-                  <span>
-                    ⚠️ <strong>Notice:</strong> You must have an active membership package to withdraw earnings.
-                  </span>
-                  <button
-                    onClick={() => setActiveTab('membership')}
-                    className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg whitespace-nowrap"
-                  >
-                    Buy Package
-                  </button>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <div className="lg:col-span-2 bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-6">
-                  <div className="flex justify-between items-center bg-slate-950 p-4 rounded-xl border border-slate-800">
-                    <span className="text-xs text-slate-400">Available Earnings Balance</span>
-                    <span className="text-2xl font-extrabold text-white">
-                      ৳{(userData?.earningsWallet || 0).toFixed(2)}
-                    </span>
                   </div>
 
-                  <form onSubmit={handleWithdrawSubmit} className="space-y-5">
-                    <div>
-                      <label className="text-xs text-slate-400 block mb-2">Payout Provider</label>
-                      <div className="grid grid-cols-3 gap-3">
-                        {['bKash', 'Nagad', 'Rocket'].map(m => (
-                          <button
-                            type="button"
-                            key={m}
-                            onClick={() => setWithdrawMethod(m)}
-                            className={`py-2.5 px-2 text-xs font-semibold rounded-xl border transition flex items-center justify-center gap-2 ${
-                              withdrawMethod === m
-                                ? 'bg-blue-600 border-blue-400 text-white shadow-lg'
-                                : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                            }`}
-                          >
-                            {renderProviderLogo(m, "w-5 h-5")}
-                            <span>{m}</span>
-                          </button>
-                        ))}
-                      </div>
+                  {/* Screenshot Upload */}
+                  <div>
+                    <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                      Payment Screenshot Proof (PNG, JPG, JPEG){' '}
+                      <span className="text-red-400">* Required</span>
+                    </label>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label
+                        className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-semibold cursor-pointer transition ${
+                          depositScreenshotError
+                            ? 'bg-red-950/50 hover:bg-red-900/50 border-red-500/70 text-red-200'
+                            : 'bg-slate-800/90 hover:bg-slate-700 border-slate-700 text-slate-200'
+                        }`}
+                      >
+                        <span>📤</span>
+                        <span>Choose File</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/jpg"
+                          onChange={handleDepositFileChange}
+                          className="hidden"
+                        />
+                      </label>
+                      {depositScreenshotName ? (
+                        <span className="text-xs text-emerald-400 font-medium">
+                          ✓ {depositScreenshotName}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-amber-400/90">
+                          Screenshot is required to submit
+                        </span>
+                      )}
                     </div>
 
+                    {depositScreenshotError && (
+                      <div className="mt-3 flex items-start gap-3 rounded-xl bg-red-950/60 border border-red-500/50 p-3.5 text-xs shadow-lg">
+                        <span className="text-base leading-none shrink-0">⚠️</span>
+                        <div className="space-y-0.5">
+                          <p className="font-bold text-red-300">
+                            Payment Screenshot Required!
+                          </p>
+                          <p className="text-red-200/80">
+                            অনুগ্রহ করে পেমেন্টের স্ক্রিনশট আপলোড করুন। স্ক্রিনশট ছাড়া ডিপোজিট রিকোয়েস্ট সাবমিট করা যাবে না।
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="pt-1">
+                    <button
+                      type="submit"
+                      className="px-6 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs md:text-sm font-extrabold shadow-lg shadow-amber-900/20 transition active:scale-95"
+                    >
+                      Submit Deposit Request
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl shadow-xl overflow-x-auto">
+                <h3 className="text-base font-semibold text-white mb-3">
+                  Deposit Audit Log
+                </h3>
+                <table className="w-full text-left text-xs text-slate-300">
+                  <thead>
+                    <tr className="border-b border-slate-800 text-slate-400 uppercase text-[10px]">
+                      <th className="py-2 px-3">TrxID</th>
+                      <th className="py-2 px-3">Method</th>
+                      <th className="py-2 px-3">Amount</th>
+                      <th className="py-2 px-3">Target</th>
+                      <th className="py-2 px-3">Proof</th>
+                      <th className="py-2 px-3">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {myDeposits.length === 0 ? (
+                      <tr>
+                        <td colSpan="6" className="py-6 text-center text-slate-500">
+                          No deposits recorded yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      myDeposits.map((d) => (
+                        <tr key={d.id}>
+                          <td className="py-2.5 px-3 font-mono font-bold text-white">
+                            {d.trxId}
+                          </td>
+                          <td className="py-2.5 px-3">{d.method}</td>
+                          <td className="py-2.5 px-3 text-emerald-400 font-bold">
+                            ৳{d.amount}
+                          </td>
+                          <td className="py-2.5 px-3">{d.targetTier}</td>
+                          <td className="py-2.5 px-3 text-sky-400">
+                            {d.screenshotName ? `📎 ${d.screenshotName}` : '—'}
+                          </td>
+                          <td
+                            className={`py-2.5 px-3 font-semibold ${
+                              d.status === 'Approved'
+                                ? 'text-emerald-400'
+                                : d.status === 'Rejected'
+                                ? 'text-red-400'
+                                : 'text-amber-400'
+                            }`}
+                          >
+                            {d.status}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : activeTab === 'withdraw' ? (
+            <div className="space-y-6 max-w-5xl mx-auto">
+              <div className="bg-[#0d1526] border border-slate-800/80 rounded-2xl p-5 md:p-7 shadow-2xl space-y-6">
+                {/* Header */}
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                  <div>
+                    <h2 className="text-xl md:text-2xl font-extrabold text-white tracking-tight">
+                      Withdraw from Main Wallet
+                    </h2>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Limits: ৳{gateways.minWithdraw || 200} – ৳25,000 • Fee: 5% • KYC verification enforced when active.
+                    </p>
+                  </div>
+                  <div className="px-4 py-1.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-xs font-extrabold font-mono whitespace-nowrap">
+                    Main Wallet: ৳{(userData?.earningsWallet || 0).toFixed(2)}
+                  </div>
+                </div>
+
+                {/* 3 Provider Cards */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {[
+                    {
+                      id: 'bKash',
+                      label: 'bKash',
+                      sub: 'Personal / Send Money',
+                      badge: 'Instant',
+                      borderActive: 'border-pink-500 ring-1 ring-pink-500/40',
+                      topBar: 'border-t-pink-500',
+                      badgeCls: 'bg-pink-950/80 text-pink-300 border-pink-500/40',
+                      checkCls: 'bg-pink-500 text-white',
+                      iconUrl: gateways.bkashIcon,
+                      logo: (
+                        <svg viewBox="0 0 40 40" className="w-11 h-11" fill="none">
+                          <path d="M21.5 6L12 18.5L22.5 21L21.5 6Z" fill="#ec4899" />
+                          <path d="M22.5 21L31 18L21.5 6L22.5 21Z" fill="#f472b6" />
+                          <path d="M12 18.5L9 31L22.5 21L12 18.5Z" fill="#db2777" />
+                          <path d="M22.5 21L19 34L31 18L22.5 21Z" fill="#be185d" />
+                        </svg>
+                      )
+                    },
+                    {
+                      id: 'Nagad',
+                      label: 'Nagad',
+                      sub: 'Personal / Send Money',
+                      badge: 'Fast',
+                      borderActive: 'border-amber-500 ring-1 ring-amber-500/40',
+                      topBar: 'border-t-amber-500',
+                      badgeCls: 'bg-amber-950/80 text-amber-300 border-amber-500/40',
+                      checkCls: 'bg-amber-500 text-slate-950',
+                      iconUrl: gateways.nagadIcon,
+                      logo: (
+                        <svg viewBox="0 0 40 40" className="w-11 h-11" fill="none">
+                          <circle cx="20" cy="20" r="14" stroke="#f97316" strokeWidth="3.5" />
+                          <path d="M14 23C15.5 16.5 24.5 16.5 26 23" stroke="#fbbf24" strokeWidth="3" strokeLinecap="round" />
+                          <circle cx="20" cy="14" r="2.5" fill="#fb923c" />
+                        </svg>
+                      )
+                    },
+                    {
+                      id: 'Rocket',
+                      label: 'Rocket',
+                      sub: 'Personal / Send Money',
+                      badge: 'Verified',
+                      borderActive: 'border-purple-500 ring-1 ring-purple-500/40',
+                      topBar: 'border-t-purple-500',
+                      badgeCls: 'bg-purple-950/80 text-purple-300 border-purple-500/40',
+                      checkCls: 'bg-purple-500 text-white',
+                      iconUrl: gateways.rocketIcon,
+                      logo: (
+                        <svg viewBox="0 0 40 40" className="w-11 h-11" fill="none">
+                          <path d="M26 10C20 11 14 17 13 23L17 27C23 26 29 20 30 14L26 10Z" fill="#a855f7" />
+                          <path d="M13 23L9 27L13 27L13 23Z" fill="#c084fc" />
+                          <path d="M17 27L13 31L13 27L17 27Z" fill="#c084fc" />
+                          <circle cx="22.5" cy="17.5" r="2.5" fill="#f3e8ff" />
+                        </svg>
+                      )
+                    }
+                  ].map((provider) => {
+                    const isSelected = withdrawMethod === provider.id;
+                    return (
+                      <button
+                        key={provider.id}
+                        type="button"
+                        onClick={() => setWithdrawMethod(provider.id)}
+                        className={`text-left bg-[#09111f] rounded-2xl p-4 border-t-4 border transition space-y-3 ${provider.topBar} ${
+                          isSelected
+                            ? provider.borderActive
+                            : 'border-slate-800 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-20 h-14 rounded-xl bg-slate-800/90 border border-slate-700/70 flex items-center justify-center shrink-0 overflow-hidden p-1.5">
+                              {provider.iconUrl ? (
+                                <img
+                                  src={provider.iconUrl}
+                                  alt={provider.label}
+                                  className="w-full h-full object-contain"
+                                />
+                              ) : (
+                                provider.logo
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-white truncate">
+                                {provider.label}
+                              </p>
+                              <p className="text-[11px] text-slate-400 truncate">
+                                {provider.sub}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${provider.badgeCls}`}
+                            >
+                              {provider.badge}
+                            </span>
+                            {isSelected && (
+                              <span
+                                className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${provider.checkCls}`}
+                              >
+                                ✓
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-slate-400">
+                          Min ৳{gateways.minWithdraw || 200} • Max ৳25,000 • Fee 5%
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* 3-Column Form */}
+                <form onSubmit={handleWithdrawSubmit} className="space-y-5">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
-                      <label className="text-xs text-slate-400 block mb-1">Personal Recipient Mobile Number *</label>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                        Payout Method
+                      </label>
+                      <select
+                        value={withdrawMethod}
+                        onChange={(e) => setWithdrawMethod(e.target.value)}
+                        className="w-full bg-[#070d18] border border-slate-800 focus:border-emerald-500/60 focus:outline-none rounded-xl p-3 text-sm text-white"
+                      >
+                        <option value="bKash">bKash</option>
+                        <option value="Nagad">Nagad</option>
+                        <option value="Rocket">Rocket</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                        Payment Account Number
+                      </label>
                       <input
                         type="text"
                         required
-                        placeholder="01700000000"
+                        placeholder="01755998866"
                         value={withdrawAccount}
                         onChange={(e) => setWithdrawAccount(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-white focus:border-blue-500 focus:outline-none"
+                        className="w-full bg-[#070d18] border border-slate-800 focus:border-emerald-500/60 focus:outline-none rounded-xl p-3 text-sm text-white font-mono"
                       />
                     </div>
-
                     <div>
-                      <label className="text-xs text-slate-400 block mb-1">Cashout Amount (BDT) *</label>
+                      <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                        Withdrawal Amount
+                      </label>
                       <input
                         type="number"
                         required
-                        placeholder={`Min ৳${gateways.minWithdraw || 100}, Max ৳25000`}
+                        placeholder={`Min ৳${gateways.minWithdraw || 200}`}
                         value={withdrawAmount}
                         onChange={(e) => setWithdrawAmount(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-white focus:border-blue-500 focus:outline-none"
+                        className="w-full bg-[#070d18] border border-slate-800 focus:border-emerald-500/60 focus:outline-none rounded-xl p-3 text-sm text-white font-mono"
                       />
                     </div>
+                  </div>
 
-                    <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-2 text-xs">
-                      <div className="flex justify-between text-slate-400">
-                        <span>Requested Gross:</span>
-                        <span className="text-white font-mono">৳{Number(withdrawAmount || 0).toFixed(2)}</span>
+                  {/* Fee Breakdown Summary Box */}
+                  {(() => {
+                    const gross = Number(withdrawAmount) || 0;
+                    const fee = Number((gross * 0.05).toFixed(2));
+                    const net = Number(Math.max(0, gross - fee).toFixed(2));
+                    return (
+                      <div className="bg-[#070d18] border border-slate-800 rounded-2xl p-4 md:p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div>
+                          <p className="text-xs text-slate-400">Request Amount</p>
+                          <p className="text-base md:text-lg font-extrabold text-white font-mono mt-0.5">
+                            ৳{gross.toFixed(2)}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-slate-400">Charge / Fee (5%)</p>
+                          <p className="text-base md:text-lg font-extrabold text-rose-400 font-mono mt-0.5">
+                            -৳{fee.toFixed(2)}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-slate-400">You Will Receive</p>
+                          <p className="text-base md:text-lg font-extrabold text-emerald-400 font-mono mt-0.5">
+                            ৳{net.toFixed(2)}
+                          </p>
+                        </div>
                       </div>
-                      <div className="flex justify-between text-slate-400">
-                        <span>Processing Fee (0%):</span>
-                        <span className="text-red-400 font-mono">-৳0.00</span>
+                    );
+                  })()}
+
+                  <div>
+                    <button
+                      type="submit"
+                      className="px-6 py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs md:text-sm font-extrabold shadow-lg shadow-emerald-900/20 transition active:scale-95"
+                    >
+                      Continue to Confirmation
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl shadow-xl overflow-x-auto">
+                <h3 className="text-base font-semibold text-white mb-3">
+                  Withdrawal Audit Log
+                </h3>
+                <table className="w-full text-left text-xs text-slate-300">
+                  <thead>
+                    <tr className="border-b border-slate-800 text-slate-400 uppercase text-[10px]">
+                      <th className="py-2 px-3">Amount</th>
+                      <th className="py-2 px-3">Method</th>
+                      <th className="py-2 px-3">Status</th>
+                      <th className="py-2 px-3">Payout TrxID</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {myWithdrawals.length === 0 ? (
+                      <tr>
+                        <td colSpan="4" className="py-6 text-center text-slate-500">
+                          No withdrawals yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      myWithdrawals.map((w) => (
+                        <tr key={w.id}>
+                          <td className="py-2.5 px-3 font-mono font-bold text-white">
+                            ৳{Number(w.amount).toFixed(2)}
+                          </td>
+                          <td className="py-2.5 px-3">{w.method}</td>
+                          <td
+                            className={`py-2.5 px-3 font-semibold ${
+                              w.status === 'Approved'
+                                ? 'text-emerald-400'
+                                : w.status === 'Rejected'
+                                ? 'text-red-400'
+                                : 'text-amber-400'
+                            }`}
+                          >
+                            {w.status}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono">{w.payoutTrxId}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : activeTab === 'referral' ? (
+            <div className="space-y-6 max-w-5xl mx-auto">
+              {!userData?.package ? (
+                <div className="bg-[#0d1526] border border-amber-500/30 p-8 rounded-2xl text-center space-y-4 shadow-2xl">
+                  <div className="text-4xl">🔒</div>
+                  <h3 className="text-lg font-bold text-white">
+                    Referral Program Locked
+                  </h3>
+                  <p className="text-xs text-slate-400 max-w-md mx-auto">
+                    Activate a membership package to unlock your referral link, Star Reward Badges, and cash bonuses.
+                  </p>
+                  <button
+                    onClick={() => setActiveTab('membership')}
+                    className="px-6 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold rounded-xl"
+                  >
+                    Unlock by Purchasing Membership
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {/* Top Referral Network Card */}
+                  <div className="bg-[#0d1526] border border-slate-800/80 rounded-2xl p-5 md:p-6 shadow-2xl space-y-5">
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                      <div>
+                        <h2 className="text-xl md:text-2xl font-extrabold text-white tracking-tight">
+                          Referral Program & Network
+                        </h2>
+                        <p className="text-xs text-slate-400 mt-1">
+                          আপনার ইনভাইট লিংক শেয়ার করুন — ইনভাইট করা সদস্যরা মেম্বারশিপ অ্যাক্টিভ করলেই টার্গেট অনুযায়ী ক্যাশ বোনাস ও Star Reward Badge কালেক্ট করতে পারবেন।
+                        </p>
                       </div>
-                      <div className="flex justify-between text-slate-200 font-bold pt-2 border-t border-slate-800">
-                        <span>Net Receivable:</span>
-                        <span className="text-emerald-400 font-mono text-sm">
-                          ৳{Number(withdrawAmount || 0).toFixed(2)}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          notify(
+                            `Referral status refreshed! Active: ${myActiveReferralCount} / Total: ${myReferralCount}`,
+                            'info'
+                          )
+                        }
+                        className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-bold whitespace-nowrap transition active:scale-95"
+                      >
+                        ↻ Refresh Status
+                      </button>
+                    </div>
+
+                    {/* 4 Stat Cards */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                      <div className="bg-[#09111f] border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Your Referral Code
+                          </p>
+                          <p className="text-base font-extrabold text-amber-400 font-mono mt-1 truncate">
+                            {myReferralCodeDisplay}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => copyToClipboard(myReferralCodeDisplay)}
+                          className="w-9 h-9 rounded-xl bg-amber-950/60 hover:bg-amber-900/70 border border-amber-500/40 text-amber-300 flex items-center justify-center shrink-0 transition"
+                          title="Copy Code"
+                        >
+                          📋
+                        </button>
+                      </div>
+
+                      <div className="bg-[#09111f] border border-slate-800 rounded-2xl p-4">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Total Invites
+                        </p>
+                        <p className="text-2xl font-extrabold text-white mt-1 font-mono">
+                          {myReferralCount}
+                        </p>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          {myInactiveReferralCount} without membership
+                        </p>
+                      </div>
+
+                      <div className="bg-[#07191d] border border-emerald-500/40 rounded-2xl p-4">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                          Active Membership Invites
+                        </p>
+                        <p className="text-2xl font-extrabold text-emerald-400 mt-1 font-mono">
+                          {myActiveReferralCount}{' '}
+                          <span className="text-xs font-semibold text-slate-400">
+                            / 10
+                          </span>
+                        </p>
+                        <p className="text-[11px] text-emerald-300/80 mt-0.5">
+                          Counts for Cash Bonus
+                        </p>
+                      </div>
+
+                      <div className="bg-[#18150f] border border-amber-500/40 rounded-2xl p-4">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                          Referral Earnings
+                        </p>
+                        <p className="text-2xl font-extrabold text-amber-300 mt-1 font-mono">
+                          ৳{Number(userData?.referralEarnings || 0).toFixed(2)}
+                        </p>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          Credited to Main Wallet
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Direct Invite Link Bar */}
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-slate-300 block">
+                        Your Direct Invite Link
+                      </label>
+                      <div className="flex flex-col sm:flex-row gap-2.5">
+                        <input
+                          readOnly
+                          value={directInviteLink}
+                          className="flex-1 bg-[#070d18] border border-slate-800 rounded-xl px-4 py-3 text-xs md:text-sm text-white font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => copyToClipboard(directInviteLink)}
+                          className="px-5 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs md:text-sm font-extrabold whitespace-nowrap shadow-lg transition active:scale-95"
+                        >
+                          📋 Copy Invite Link
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Reward Badge Rank Banner */}
+                    <div className="bg-gradient-to-r from-amber-950/30 via-[#0d1526] to-[#0d1526] border border-amber-500/35 rounded-2xl p-4 flex items-center gap-3.5">
+                      <div className="w-11 h-11 rounded-xl bg-amber-950/70 border border-amber-500/40 flex items-center justify-center text-xl shrink-0">
+                        🏅
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                          Your Reward Badge Rank
+                        </p>
+                        <p className="text-xs md:text-sm text-slate-200 mt-0.5">
+                          10 জন অ্যাক্টিভ মেম্বারশিপ ইনভাইট পূরণ করলে{' '}
+                          <strong className="text-amber-300">1 Star</strong> ব্যাজ ও{' '}
+                          <strong className="text-emerald-400">৳5,500</strong> বোনাস আনলক হবে।
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Referral Target Cash Bonuses & Star Badges Card */}
+                  <div className="bg-[#0d1526] border border-slate-800/80 rounded-2xl p-5 md:p-6 shadow-2xl space-y-5">
+                    <div className="space-y-2">
+                      <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                        <span className="text-amber-400">🎁</span>
+                        <span>Referral Target Cash Bonuses & Star Badges</span>
+                      </h3>
+                      <p className="text-xs text-slate-400">
+                        শুধুমাত্র যারা আপনার রেফারেল কোড দিয়ে অ্যাকাউন্ট খুলে{' '}
+                        <strong className="text-slate-200">মেম্বারশিপ অ্যাক্টিভ</strong>{' '}
+                        করবে, তারাই টার্গেটে যুক্ত হবে। শুধু অ্যাকাউন্ট খুললে টাকা যোগ হবে না।
+                      </p>
+                      <div className="pt-1">
+                        <span className="inline-flex items-center px-3 py-1 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold">
+                          Active Invites: {myActiveReferralCount} / Total: {myReferralCount}
                         </span>
                       </div>
                     </div>
 
-                    <button
-                      type="submit"
-                      disabled={submittingWithdraw}
-                      className="w-full py-3.5 bg-gradient-to-r from-teal-600 to-blue-600 hover:from-teal-500 hover:to-blue-500 disabled:opacity-60 rounded-xl font-bold text-white text-sm shadow-lg transition"
-                    >
-                      {submittingWithdraw ? 'Submitting...' : '↗ Submit Cashout Request'}
-                    </button>
-                  </form>
-                </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      {[
+                        {
+                          id: 'star1',
+                          stars: '★',
+                          label: '1 STAR',
+                          target: 10,
+                          bonus: 5500,
+                          badgeCls:
+                            'bg-amber-950/70 border-amber-500/40 text-amber-300'
+                        },
+                        {
+                          id: 'star2',
+                          stars: '★★',
+                          label: '2 STAR',
+                          target: 20,
+                          bonus: 12500,
+                          badgeCls:
+                            'bg-emerald-950/70 border-emerald-500/40 text-emerald-300'
+                        },
+                        {
+                          id: 'star3',
+                          stars: '★★★',
+                          label: '3 STAR',
+                          target: 50,
+                          bonus: 27500,
+                          badgeCls:
+                            'bg-amber-950/70 border-amber-500/40 text-amber-300'
+                        }
+                      ].map((tier) => {
+                        const pct = Math.min(
+                          100,
+                          Math.round((myActiveReferralCount / tier.target) * 100)
+                        );
+                        const remaining = Math.max(
+                          0,
+                          tier.target - myActiveReferralCount
+                        );
+                        const unlocked = myActiveReferralCount >= tier.target;
+                        const claimed = Boolean(claimedRefMilestones[tier.id]);
 
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-5 h-fit">
-                  <div className="flex items-center space-x-2 text-blue-400 text-sm font-semibold border-b border-slate-800 pb-3">
-                    <span>🛡️</span>
-                    <span>WITHDRAWAL TERMS</span>
-                  </div>
-                  <div className="space-y-4 text-xs text-slate-400">
-                    <div>
-                      <p className="font-bold text-slate-200 mb-0.5">Threshold Policy</p>
-                      <p>Minimum withdrawal is ৳{gateways.minWithdraw || 100}.</p>
-                    </div>
-                    <div>
-                      <p className="font-bold text-slate-200 mb-0.5">Escrow &amp; Refund Safety</p>
-                      <p>If a request is rejected by admin, funds are refunded immediately to your Earnings Wallet.</p>
-                    </div>
-                    <div>
-                      <p className="font-bold text-slate-200 mb-0.5">Reference ID Tracking</p>
-                      <p>Every approved payout includes a verifiable TrxID in your audit log.</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-4">
-                <h3 className="text-lg font-semibold text-slate-200">Withdrawal Audit Log</h3>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs text-slate-300">
-                    <thead>
-                      <tr className="border-b border-slate-800 text-slate-400 uppercase tracking-wider text-[10px]">
-                        <th className="py-3 px-4">SL</th>
-                        <th className="py-3 px-4">Date &amp; Time</th>
-                        <th className="py-3 px-4">Method</th>
-                        <th className="py-3 px-4">Gross</th>
-                        <th className="py-3 px-4">Net Disbursed</th>
-                        <th className="py-3 px-4">Status</th>
-                        <th className="py-3 px-4">Payout TrxID</th>
-                        <th className="py-3 px-4">Admin Note</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/60 font-mono">
-                      {orderedMyWithdrawals.length === 0 ? (
-                        <tr>
-                          <td colSpan="8" className="text-center py-8 text-slate-500 font-sans">
-                            No withdrawal requests logged yet.
-                          </td>
-                        </tr>
-                      ) : (
-                        orderedMyWithdrawals.map(w => {
-                          const label = isProcessingStatus(w.status) ? 'Processing' : w.status;
-                          return (
-                            <tr key={w.id} className="hover:bg-slate-950/50 transition">
-                              <td className="py-3.5 px-4 text-teal-400 font-bold">#{w.serialNo}</td>
-                              <td className="py-3.5 px-4 text-slate-400 font-sans whitespace-nowrap">
-                                {formatRecordDateTime(w)}
-                              </td>
-                              <td className="py-3.5 px-4 font-sans">
-                                <span className="inline-flex items-center gap-1.5">
-                                  {renderProviderLogo(w.method, "w-4 h-4")}
-                                  <span>{w.method}</span>
-                                </span>
-                              </td>
-                              <td className="py-3.5 px-4 text-white font-bold">৳{Number(w.amount).toFixed(2)}</td>
-                              <td className="py-3.5 px-4 text-cyan-400 font-bold">৳{Number(w.amount).toFixed(2)}</td>
-                              <td className="py-3.5 px-4 font-sans font-semibold">
+                        return (
+                          <div
+                            key={tier.id}
+                            className={`bg-[#09111f] border rounded-2xl p-5 flex flex-col justify-between space-y-4 ${
+                              unlocked
+                                ? 'border-emerald-500/50'
+                                : 'border-slate-800'
+                            }`}
+                          >
+                            <div className="space-y-3">
+                              <div className="flex items-center justify-between gap-2">
                                 <span
-                                  className={
-                                    label === 'Approved'
-                                      ? 'text-emerald-400'
-                                      : label === 'Rejected'
-                                      ? 'text-red-400'
-                                      : 'text-amber-400'
-                                  }
+                                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10px] font-extrabold tracking-wide ${tier.badgeCls}`}
                                 >
-                                  {label}
+                                  <span>{tier.stars}</span>
+                                  <span>{tier.label}</span>
                                 </span>
-                              </td>
-                              <td className="py-3.5 px-4 text-slate-300">{w.payoutTrxId || '—'}</td>
-                              <td className="py-3.5 px-4 text-slate-400 font-sans">{w.adminNote || 'Pending review'}</td>
-                            </tr>
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border ${
+                                    claimed
+                                      ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-300'
+                                      : unlocked
+                                      ? 'bg-amber-950/70 border-amber-500/40 text-amber-300'
+                                      : 'bg-slate-800/80 border-slate-700 text-slate-400'
+                                  }`}
+                                >
+                                  {claimed
+                                    ? 'Claimed'
+                                    : unlocked
+                                    ? 'Unlocked'
+                                    : 'Locked'}
+                                </span>
+                              </div>
+
+                              <div>
+                                <h4 className="text-xl font-extrabold text-white">
+                                  {tier.target} Invites
+                                </h4>
+                                <p className="text-sm font-extrabold text-emerald-400 mt-1">
+                                  Reward: ৳{tier.bonus.toLocaleString()} Cash Bonus
+                                </p>
+                                <p className="text-[11px] text-amber-400/90 mt-0.5">
+                                  (Must have active membership)
+                                </p>
+                              </div>
+
+                              <div className="space-y-1.5 pt-1">
+                                <div className="flex justify-between items-center text-[11px]">
+                                  <span className="text-slate-400">
+                                    Active Members
+                                  </span>
+                                  <span className="font-bold text-amber-400 font-mono">
+                                    {myActiveReferralCount} / {tier.target} ({pct}%)
+                                  </span>
+                                </div>
+                                <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                                  <div
+                                    className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 rounded-full transition-all duration-500"
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                                <p className="text-[11px] text-slate-400 pt-1">
+                                  {unlocked
+                                    ? `অভিনন্দন! আপনার ${tier.label} বোনাস কালেক্ট করার জন্য প্রস্তুত।`
+                                    : `কালেক্ট করতে আরও ${remaining} জন অ্যাক্টিভ মেম্বারশিপ ইনভাইট প্রয়োজন।`}
+                                </p>
+                              </div>
+                            </div>
+
+                            {claimed ? (
+                              <button
+                                disabled
+                                className="w-full py-2.5 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs font-bold cursor-not-allowed"
+                              >
+                                ✓ Claimed (৳{tier.bonus.toLocaleString()})
+                              </button>
+                            ) : unlocked ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setClaimedRefMilestones((prev) => ({
+                                    ...prev,
+                                    [tier.id]: true
+                                  }));
+                                  updateCurrentUser({
+                                    earningsWallet: Number(
+                                      (
+                                        (userData.earningsWallet || 0) +
+                                        tier.bonus
+                                      ).toFixed(2)
+                                    ),
+                                    referralEarnings: Number(
+                                      (
+                                        (userData.referralEarnings || 0) +
+                                        tier.bonus
+                                      ).toFixed(2)
+                                    )
+                                  });
+                                  triggerConfetti();
+                                  notify(
+                                    `🎉 Claimed ৳${tier.bonus.toLocaleString()} ${tier.label} Cash Bonus!`,
+                                    'success'
+                                  );
+                                }}
+                                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 text-slate-950 text-xs font-extrabold shadow-lg transition active:scale-95"
+                              >
+                                🎉 Claim ৳{tier.bonus.toLocaleString()} Bonus
+                              </button>
+                            ) : (
+                              <button
+                                disabled
+                                className="w-full py-2.5 rounded-xl bg-slate-800/80 border border-slate-700/80 text-slate-400 text-xs font-semibold cursor-not-allowed"
+                              >
+                                🔒 Locked ({myActiveReferralCount}/{tier.target} Active)
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Your Invited Members Card */}
+                  <div className="bg-[#0d1526] border border-slate-800/80 rounded-2xl p-5 md:p-6 shadow-2xl space-y-5">
+                    <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-slate-800/80 pb-4">
+                      <div>
+                        <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                          <span className="text-sky-400">👥</span>
+                          <span>Your Invited Members ({myReferralCount})</span>
+                        </h3>
+                        <p className="text-xs text-slate-400 mt-1">
+                          সদস্যরা মেম্বারশিপ কিনলে এখানে{' '}
+                          <strong className="text-emerald-400">Active Membership ✓</strong>{' '}
+                          দেখাবে এবং আপনার টার্গেটে যুক্ত হবে।
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {[
+                          { id: 'all', label: `All (${myReferralCount})` },
+                          {
+                            id: 'active',
+                            label: `Active Membership (${myActiveReferralCount})`
+                          },
+                          {
+                            id: 'inactive',
+                            label: `No Membership (${myInactiveReferralCount})`
+                          }
+                        ].map((tab) => {
+                          const isSelected = refFilter === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setRefFilter(tab.id)}
+                              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition whitespace-nowrap ${
+                                isSelected
+                                  ? 'bg-amber-400 text-slate-950 shadow'
+                                  : 'bg-[#09111f] border border-slate-700/80 text-slate-300 hover:bg-slate-800'
+                              }`}
+                            >
+                              {tab.label}
+                            </button>
                           );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-
-          /* ==================== REFERRAL ==================== */
-          ) : activeTab === 'referral' ? (
-            <div className="space-y-6 max-w-4xl mx-auto">
-              <div>
-                <h2 className="text-2xl md:text-3xl font-bold text-amber-400 tracking-wide">
-                  Referral Program &amp; Rewards
-                </h2>
-                <p className="text-xs text-slate-400 mt-1">
-                  Invite friends and earn ৳50 bonus plus milestone rewards when they activate their memberships.
-                </p>
-              </div>
-
-              {!userData?.package ? (
-                <div className="bg-slate-900 border border-amber-500/30 p-8 rounded-2xl shadow-2xl text-center space-y-4">
-                  <div className="text-5xl">🔒</div>
-                  <h3 className="text-xl font-bold text-slate-100">Referral Program Locked</h3>
-                  <p className="text-xs text-slate-400 max-w-md mx-auto">
-                    Activate any membership plan to unlock your personal referral link and milestone cash bonuses.
-                  </p>
-                  <button
-                    onClick={() => setActiveTab('membership')}
-                    className="px-6 py-3 bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold rounded-xl shadow-lg"
-                  >
-                    Unlock Referral Now &gt;
-                  </button>
-                </div>
-              ) : (
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-6">
-                  <div>
-                    <label className="text-xs text-slate-400 block mb-1 font-medium">
-                      Your Unique Referral Link
-                    </label>
-                    <div className="flex space-x-2">
-                      <input
-                        type="text"
-                        readOnly
-                        value={`${siteOrigin}/?ref=${myReferralCodeDisplay}`}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm text-cyan-400 font-mono"
-                      />
-                      <button
-                        onClick={() => copyToClipboard(`${siteOrigin}/?ref=${myReferralCodeDisplay}`)}
-                        className="px-5 bg-blue-600 hover:bg-blue-700 text-xs font-bold rounded-xl text-white whitespace-nowrap shadow"
-                      >
-                        Copy Link
-                      </button>
+                        })}
+                      </div>
                     </div>
+
+                    {(() => {
+                      const filteredInvited = myInvitedUsers.filter((u) => {
+                        if (refFilter === 'active') return Boolean(u.package);
+                        if (refFilter === 'inactive') return !u.package;
+                        return true;
+                      });
+
+                      if (filteredInvited.length === 0) {
+                        return (
+                          <div className="border border-dashed border-slate-700/80 rounded-2xl bg-[#09111f]/60 py-10 px-4 text-center">
+                            <p className="text-xs md:text-sm text-slate-400">
+                              {myReferralCount === 0
+                                ? 'এখনো কেউ আপনার ইনভাইট লিংক দিয়ে জয়েন করেনি। উপরের Invite Link শেয়ার করুন!'
+                                : 'এই ফিল্টারে কোনো সদস্য পাওয়া যায়নি।'}
+                            </p>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div className="space-y-2.5">
+                          {filteredInvited.map((member) => (
+                            <div
+                              key={member.id}
+                              className="bg-[#09111f] border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3"
+                            >
+                              <div>
+                                <p className="text-sm font-bold text-white">
+                                  {member.name}
+                                </p>
+                                <p className="text-xs text-slate-400 font-mono">
+                                  {member.email} • {member.phone}
+                                </p>
+                              </div>
+                              {member.package ? (
+                                <span className="px-3 py-1 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-xs font-bold whitespace-nowrap">
+                                  Active Membership ✓ ({member.package})
+                                </span>
+                              ) : (
+                                <span className="px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-slate-400 text-xs font-semibold whitespace-nowrap">
+                                  No Membership
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
-                    <div className="bg-slate-950 p-4 rounded-xl border border-slate-800">
-                      <p className="text-[10px] text-slate-400 uppercase">Total Referrals</p>
-                      <p className="text-2xl font-bold text-blue-400 mt-1">{myReferralCount} Users</p>
-                    </div>
-                    <div className="bg-slate-950 p-4 rounded-xl border border-slate-800">
-                      <p className="text-[10px] text-slate-400 uppercase">Referral Earnings</p>
-                      <p className="text-2xl font-bold text-emerald-400 mt-1">৳{userData?.referralEarnings || 0}</p>
-                    </div>
-                    <div className="bg-slate-950 p-4 rounded-xl border border-slate-800">
-                      <p className="text-[10px] text-slate-400 uppercase">Your Referral Code</p>
-                      <p className="text-sm font-bold text-amber-400 mt-2 font-mono">{myReferralCodeDisplay}</p>
-                    </div>
-                  </div>
-                </div>
+                </>
               )}
-
-              <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-4">
-                <h3 className="text-lg font-semibold text-slate-200">Milestone Rewards Structure</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-                  <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-1">
-                    <p className="font-bold text-amber-400">10 Invites</p>
-                    <p className="text-slate-300">
-                      Reward: <strong className="text-emerald-400">৳500</strong> Cash Bonus
-                    </p>
-                  </div>
-                  <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-1">
-                    <p className="font-bold text-amber-400">20 Invites</p>
-                    <p className="text-slate-300">
-                      Reward: <strong className="text-emerald-400">৳1,500</strong> Cash Bonus
-                    </p>
-                  </div>
-                  <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-1">
-                    <p className="font-bold text-amber-400">50 Invites</p>
-                    <p className="text-slate-300">
-                      Reward: <strong className="text-emerald-400">৳3,000</strong> Cash Bonus
-                    </p>
-                  </div>
-                </div>
-              </div>
             </div>
-
-          /* ==================== HISTORY ==================== */
           ) : activeTab === 'history' ? (
-            <div className="space-y-6">
-              <h2 className="text-2xl font-bold text-blue-400">Transaction History Log</h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4 shadow-xl">
-                  <h3 className="text-lg font-semibold text-slate-200">Deposit History</h3>
-                  <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
-                    {orderedMyDeposits.length === 0 ? (
-                      <p className="text-xs text-slate-400">No deposit history.</p>
-                    ) : (
-                      orderedMyDeposits.map(d => {
-                        const label = isProcessingStatus(d.status) ? 'Processing' : d.status;
-                        return (
-                          <div
-                            key={d.id}
-                            className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between items-center text-xs"
-                          >
-                            <div>
-                              <p className="font-bold text-blue-400">
-                                #{d.serialNo} • ৳{d.amount} ({d.method})
-                              </p>
-                              <p className="text-slate-400 text-[10px]">
-                                TrxID: {d.trxId} • {formatRecordDateTime(d)}
-                              </p>
-                            </div>
-                            <span
-                              className={`font-semibold px-2.5 py-0.5 rounded-full text-[10px] border ${
-                                label === 'Approved'
-                                  ? 'bg-emerald-950 text-emerald-400 border-emerald-800'
-                                  : label === 'Rejected'
-                                  ? 'bg-red-950 text-red-400 border-red-800'
-                                  : 'bg-amber-950 text-amber-400 border-amber-800'
-                              }`}
-                            >
-                              {label}
-                            </span>
-                          </div>
-                        );
-                      })
-                    )}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl space-y-3">
+                <h3 className="text-lg font-semibold text-white">Deposit History</h3>
+                {myDeposits.map((d) => (
+                  <div
+                    key={d.id}
+                    className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between text-xs"
+                  >
+                    <div>
+                      <p className="font-bold text-blue-400">
+                        ৳{d.amount} ({d.method})
+                      </p>
+                      <p className="text-slate-400 text-[10px]">TrxID: {d.trxId}</p>
+                    </div>
+                    <span className="font-semibold text-emerald-400">{d.status}</span>
                   </div>
-                </div>
-
-                <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4 shadow-xl">
-                  <h3 className="text-lg font-semibold text-slate-200">Withdrawal History</h3>
-                  <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
-                    {orderedMyWithdrawals.length === 0 ? (
-                      <p className="text-xs text-slate-400">No withdrawal history.</p>
-                    ) : (
-                      orderedMyWithdrawals.map(w => {
-                        const label = isProcessingStatus(w.status) ? 'Processing' : w.status;
-                        return (
-                          <div
-                            key={w.id}
-                            className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between items-center text-xs"
-                          >
-                            <div>
-                              <p className="font-bold text-emerald-400">
-                                #{w.serialNo} • ৳{w.amount} ({w.method})
-                              </p>
-                              <p className="text-slate-400 text-[10px]">
-                                Acc: {w.account} • {formatRecordDateTime(w)}
-                              </p>
-                            </div>
-                            <span
-                              className={`font-semibold px-2.5 py-0.5 rounded-full text-[10px] border ${
-                                label === 'Approved'
-                                  ? 'bg-emerald-950 text-emerald-400 border-emerald-800'
-                                  : label === 'Rejected'
-                                  ? 'bg-red-950 text-red-400 border-red-800'
-                                  : 'bg-amber-950 text-amber-400 border-amber-800'
-                              }`}
-                            >
-                              {label}
-                            </span>
-                          </div>
-                        );
-                      })
-                    )}
+                ))}
+              </div>
+              <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl space-y-3">
+                <h3 className="text-lg font-semibold text-white">
+                  Withdrawal History
+                </h3>
+                {myWithdrawals.map((w) => (
+                  <div
+                    key={w.id}
+                    className="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between text-xs"
+                  >
+                    <div>
+                      <p className="font-bold text-emerald-400">
+                        ৳{w.amount} ({w.method})
+                      </p>
+                      <p className="text-slate-400 text-[10px]">Acc: {w.account}</p>
+                    </div>
+                    <span className="font-semibold text-amber-400">{w.status}</span>
                   </div>
-                </div>
+                ))}
               </div>
             </div>
-
-          /* ==================== PROFILE ==================== */
           ) : activeTab === 'profile' ? (
-            <div className="space-y-6 max-w-xl mx-auto">
-              <h2 className="text-2xl font-bold text-blue-400 flex items-center space-x-2">
-                <span>👤</span>
+            <div className="max-w-xl mx-auto space-y-5">
+              <h2 className="text-2xl font-extrabold text-blue-400 flex items-center gap-2.5 tracking-tight">
+                <span className="text-purple-400">👤</span>
                 <span>User Profile Settings</span>
               </h2>
-              <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-5 shadow-xl">
+              <div className="bg-[#0d1526] border border-slate-800/80 p-6 md:p-7 rounded-2xl shadow-2xl space-y-5">
                 <form
-                  onSubmit={async (e) => {
+                  onSubmit={(e) => {
                     e.preventDefault();
-                    if (!user) return;
-                    try {
-                      await updateDoc(doc(db, "users", user.uid), { name: profileName.trim() });
-                      setUserData(prev => ({ ...prev, name: profileName.trim() }));
-                      showToast("Profile name updated successfully!", "success");
-                    } catch (err) {
-                      showToast("Error: " + err.message, "error");
-                    }
+                    updateCurrentUser({ name: profileName });
+                    notify('Profile name updated!', 'success');
                   }}
                   className="space-y-4"
                 >
                   <div>
-                    <label className="text-xs text-slate-400">Full Name (Editable)</label>
+                    <label className="text-xs font-medium text-slate-300 block mb-1.5">
+                      Full Name (Editable)
+                    </label>
                     <input
                       type="text"
                       required
                       value={profileName}
                       onChange={(e) => setProfileName(e.target.value)}
-                      className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-sm text-white"
+                      className="w-full bg-[#070d18] border border-slate-800 focus:border-blue-500/60 focus:outline-none rounded-xl px-4 py-3 text-sm text-white"
                     />
                   </div>
                   <div>
-                    <label className="text-xs text-slate-400">Email Address (Locked)</label>
+                    <label className="text-xs font-medium text-slate-300 block mb-1.5">
+                      Email Address (Locked)
+                    </label>
                     <input
-                      type="email"
                       disabled
-                      value={user?.email || ''}
-                      className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-sm text-slate-500 cursor-not-allowed"
+                      value={userData?.email || ''}
+                      className="w-full bg-[#070d18] border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-400 cursor-not-allowed"
                     />
                   </div>
                   <div>
-                    <label className="text-xs text-slate-400">Mobile Number (Locked)</label>
+                    <label className="text-xs font-medium text-slate-300 block mb-1.5">
+                      Mobile Number (Locked)
+                    </label>
                     <input
-                      type="text"
                       disabled
-                      value={userData?.phone || 'N/A'}
-                      className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-sm text-slate-500 cursor-not-allowed"
+                      value={userData?.phone || ''}
+                      className="w-full bg-[#070d18] border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-400 cursor-not-allowed font-mono"
                     />
                   </div>
                   <div>
-                    <label className="text-xs text-slate-400">Unique Referral Code</label>
+                    <label className="text-xs font-medium text-slate-300 block mb-1.5">
+                      Unique Referral Code
+                    </label>
                     <input
-                      type="text"
                       disabled
                       value={myReferralCodeDisplay}
-                      className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-sm text-cyan-400 font-mono cursor-not-allowed"
+                      className="w-full bg-[#070d18] border border-slate-800 rounded-xl px-4 py-3 text-sm text-cyan-400 font-mono font-semibold cursor-not-allowed"
                     />
                   </div>
                   <div>
-                    <label className="text-xs text-slate-400">Active Membership Package</label>
+                    <label className="text-xs font-medium text-slate-300 block mb-1.5">
+                      Active Membership Package
+                    </label>
                     <input
-                      type="text"
                       disabled
                       value={userData?.package || 'No Active Package'}
-                      className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-sm text-amber-400 font-bold cursor-not-allowed"
+                      className="w-full bg-[#070d18] border border-slate-800 rounded-xl px-4 py-3 text-sm text-amber-400 font-bold cursor-not-allowed"
                     />
                   </div>
-                  <button
-                    type="submit"
-                    className="w-full py-3 bg-blue-600 hover:bg-blue-700 rounded-xl font-bold text-white text-sm shadow-lg"
-                  >
-                    Save Profile Name
-                  </button>
+                  <div className="pt-2">
+                    <button
+                      type="submit"
+                      className="w-full py-3.5 bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold rounded-xl shadow-lg shadow-blue-900/20 transition active:scale-[0.99]"
+                    >
+                      Save Profile Name
+                    </button>
+                  </div>
                 </form>
 
-                <div className="pt-4 border-t border-slate-800">
+                <div className="pt-4 border-t border-slate-800/80">
                   <button
-                    onClick={handleLogout}
-                    className="w-full py-3 bg-red-600 hover:bg-red-700 rounded-xl font-bold text-white text-sm shadow-lg"
+                    type="button"
+                    onClick={() => {
+                      notify('Logged out (Preview mode).', 'info');
+                      setActiveTab('dashboard');
+                    }}
+                    className="w-full py-3.5 bg-red-600 hover:bg-red-500 text-white text-sm font-bold rounded-xl shadow-lg shadow-red-900/20 transition flex items-center justify-center gap-2 active:scale-[0.99]"
                   >
-                    🚪 Logout Account
+                    <span>🚪</span>
+                    <span>Logout Account</span>
                   </button>
                 </div>
               </div>
             </div>
-
-          /* ==================== SUPPORT ==================== */
-          ) : activeTab === 'support' ? (
-            <div className="space-y-6 max-w-xl mx-auto">
-              <h2 className="text-2xl font-bold text-blue-400 flex items-center space-x-2">
-                <span>🎧</span>
-                <span>Customer Support</span>
-              </h2>
-              <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-4 text-center">
-                <div className="text-4xl">💬</div>
-                <h3 className="text-lg font-bold text-slate-100">Need Help with Deposit or Task?</h3>
-                <p className="text-xs text-slate-400">
-                  Our support team is available 24/7 to help you out with any payment or account issues.
-                </p>
-                <a
-                  href="https://t.me/Yours_support_admin"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex w-full py-3 bg-sky-600 hover:bg-sky-700 rounded-xl font-bold text-white text-sm shadow-lg items-center justify-center space-x-2"
-                >
-                  <span>✈️</span>
-                  <span>Join Telegram Support (t.me/Yours_support_admin)</span>
-                </a>
-              </div>
+          ) : (
+            <div className="max-w-xl mx-auto bg-[#0d1526] border border-slate-800 p-8 rounded-2xl text-center space-y-4">
+              <div className="text-4xl">💬</div>
+              <h3 className="text-lg font-bold text-white">
+                Need Help with Deposit or Task?
+              </h3>
+              <p className="text-xs text-slate-400">
+                Our support team is available 24/7 to help you out with any payment or account issues.
+              </p>
+              <a
+                href="https://t.me/Yours_support_admin"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-6 py-3 bg-sky-600 hover:bg-sky-500 text-white text-sm font-bold rounded-xl"
+              >
+                <span>✈️</span>
+                <span>Join Telegram Support</span>
+              </a>
             </div>
-          ) : null}
+          )}
         </main>
       </div>
 
       {/* Footer */}
-      <footer className="bg-slate-900 border-t border-slate-800 py-4 px-4 md:px-8 mt-12 text-xs text-slate-400 w-full">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-4 w-full">
-          <div className="flex flex-wrap items-center gap-2 md:gap-4 text-center md:text-left justify-center md:justify-start">
-            <span className="inline-flex items-center gap-1.5 font-bold text-blue-400 text-sm">
-              {branding.siteIcon && (
-                <img src={branding.siteIcon} alt={branding.siteName} className="w-5 h-5 rounded object-contain" />
-              )}
-              <span>{branding.siteName || t[lang].brand}</span>
-            </span>
-            <span className="hidden sm:inline">•</span>
-            <span>{branding.footerText || 'Task-Based Earning Platform'}</span>
-            <span className="hidden sm:inline">•</span>
-            <span className="flex items-center space-x-1 text-emerald-400">
-              <span>🛡️</span>
-              <span>Personal Deposit Verification</span>
-            </span>
+      <footer className="bg-[#0d1526] border-t border-slate-800 py-4 px-4 md:px-6 mt-10 text-xs text-slate-400">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 justify-center">
+            {gateways.siteLogo && (
+              <img
+                src={gateways.siteLogo}
+                alt="Website Logo"
+                className="w-6 h-6 rounded object-contain bg-slate-900 border border-slate-700/70 p-0.5"
+              />
+            )}
+            <span className="font-bold text-blue-400">KODA Task</span>
+            <span>•</span>
+            <span>Membership-Based Task Platform</span>
+            <span>•</span>
+            <span className="text-emerald-400">🛡️ Personal Deposit Verification</span>
           </div>
-
-          <div className="flex items-center space-x-4">
+          <div className="flex items-center gap-3">
             <a
               href="https://t.me/Yours_support_admin"
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center space-x-1.5 bg-sky-600 hover:bg-sky-700 text-white px-3 py-1.5 rounded-lg font-semibold text-xs shadow transition"
+              className="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-lg font-semibold text-xs"
             >
-              <span>✈️</span>
-              <span>Telegram Support</span>
+              ✈️ Telegram Support
             </a>
-            <span className="text-slate-500">© {new Date().getFullYear()} {branding.siteName || t[lang].brand}</span>
+            <span className="text-slate-500">© 2026 KODA Task</span>
           </div>
         </div>
       </footer>
 
-      {/* Payment Screenshot Lightbox Modal */}
-      {previewScreenshotModal && (
+      {/* Screenshot Preview Modal */}
+      {previewScreenshot && (
         <div
-          className="fixed inset-0 bg-black/85 backdrop-blur-sm flex items-center justify-center z-[80] p-4"
-          onClick={() => setPreviewScreenshotModal(null)}
+          className="fixed inset-0 bg-black/85 backdrop-blur-sm flex items-center justify-center z-[95] p-4"
+          onClick={() => setPreviewScreenshot(null)}
         >
           <div
-            className="bg-slate-900 border border-slate-700 rounded-2xl max-w-xl w-full p-5 space-y-4 shadow-2xl"
+            className="bg-[#0d1526] border border-slate-700 rounded-2xl max-w-lg w-full p-4 space-y-3 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-sm md:text-base font-bold text-white">{previewScreenshotModal.title}</h3>
-                {previewScreenshotModal.subtitle && (
-                  <p className="text-xs text-slate-400 mt-0.5">{previewScreenshotModal.subtitle}</p>
-                )}
-              </div>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-white truncate">
+                {previewScreenshot.title}
+              </p>
               <button
                 type="button"
-                onClick={() => setPreviewScreenshotModal(null)}
-                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300 rounded-lg"
+                onClick={() => setPreviewScreenshot(null)}
+                className="w-7 h-7 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center text-xs shrink-0"
               >
-                ✕ Close
+                ✕
               </button>
             </div>
-            <div className="bg-slate-950 border border-slate-800 rounded-xl p-2 flex items-center justify-center max-h-[70vh] overflow-auto">
-              <img
-                src={previewScreenshotModal.src}
-                alt="Payment Screenshot"
-                className="max-w-full max-h-[62vh] object-contain rounded-lg"
-              />
-            </div>
+            <img
+              src={previewScreenshot.url}
+              alt="Payment Screenshot Proof"
+              className="w-full max-h-[70vh] object-contain rounded-xl border border-slate-800 bg-slate-950"
+            />
           </div>
         </div>
       )}
 
-      {/* Task Countdown Modal */}
-      {selectedTask && (
+      {/* Active Task / Congratulations Modal */}
+      {activeTaskModal && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl max-w-md w-full text-center space-y-4 shadow-2xl">
-            <span className="inline-block text-[10px] px-2.5 py-0.5 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-800 font-bold">
-              {selectedTask.platform || 'Task'}
-            </span>
-            <h3 className="text-lg font-bold text-slate-100">
-              {lang === 'bn' && selectedTask.titleBn ? selectedTask.titleBn : selectedTask.title}
-            </h3>
-            <p className="text-xs text-slate-400">{selectedTask.instructions}</p>
-            <a
-              href={selectedTask.link}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-block text-xs text-blue-400 underline hover:text-blue-300"
-            >
-              Open Task Link ↗
-            </a>
-            <div className="text-4xl font-mono text-blue-400 font-bold py-4 bg-slate-950 rounded-xl border border-slate-800">
-              00:{timer < 10 ? `0${timer}` : timer}
-            </div>
-
-            {selectedTask.verificationMode === 'proof' && (
-              <div className="text-left">
-                <label className="text-[11px] text-slate-400 block mb-1">
-                  {selectedTask.proofLabel || 'Enter verification proof'} *
-                </label>
-                <input
-                  type="text"
-                  value={taskProofInput}
-                  onChange={(e) => setTaskProofInput(e.target.value)}
-                  placeholder="Type your username or proof..."
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-xs text-white"
-                />
-              </div>
-            )}
-
-            {taskCompletedMsg ? (
+          {claimedModalTask && claimedModalTask.task.id === activeTaskModal.id ? (
+            <div className="bg-[#09111f] border border-amber-500/50 rounded-3xl max-w-md w-full overflow-hidden shadow-2xl relative">
               <button
-                onClick={handleCollectTaskReward}
-                className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 rounded-xl font-bold text-white shadow-lg"
+                onClick={() => {
+                  setClaimedModalTask(null);
+                  setActiveTaskModalId(null);
+                }}
+                className="absolute top-4 right-4 w-8 h-8 rounded-full bg-slate-800/90 hover:bg-slate-700 text-slate-300 flex items-center justify-center text-xs z-10"
               >
-                Collect Reward (৳{selectedTask.reward})
+                ✕
               </button>
-            ) : (
-              <p className="text-xs text-slate-400 animate-pulse">
-                Please wait while the countdown timer finishes...
-              </p>
-            )}
 
-            <button
-              onClick={() => {
-                setTimerActive(false);
-                setSelectedTask(null);
-              }}
-              className="text-xs text-slate-500 hover:text-slate-300 underline pt-1"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Auth Modal */}
-      {showAuthModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl max-w-md w-full space-y-4 shadow-2xl">
-            <h3 className="text-xl font-bold text-slate-100">
-              {authMode === 'login' ? `Sign In to ${branding.siteName || 'KODA Task'}` : 'Create New Account'}
-            </h3>
-            {authError && <p className="text-xs text-red-400">{authError}</p>}
-
-            <form onSubmit={authMode === 'login' ? handleLogin : handleSignup} className="space-y-4">
-              {authMode === 'signup' && (
-                <>
-                  <div>
-                    <label className="text-xs text-slate-400">Full Name</label>
-                    <input
-                      type="text"
-                      required
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-sm text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs text-slate-400">Mobile Number (Unchangeable after signup)</label>
-                    <input
-                      type="text"
-                      required
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-sm text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs text-slate-400">Referral Code (Optional)</label>
-                    <input
-                      type="text"
-                      placeholder={`e.g. ${adminSpecRefPlaceholder}`}
-                      value={signupReferralCode}
-                      onChange={(e) => setSignupReferralCode(e.target.value)}
-                      className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-sm text-cyan-400 font-mono"
-                    />
-                  </div>
-                </>
-              )}
-              <div>
-                <label className="text-xs text-slate-400">Email Address</label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-sm text-white"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-400">Password</label>
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-sm text-white"
-                />
+              <div className="bg-gradient-to-b from-emerald-950/60 via-[#0d1f26] to-[#09111f] pt-8 pb-6 px-6 text-center space-y-3">
+                <div className="relative inline-flex items-center justify-center w-20 h-20 rounded-2xl bg-[#070d18] border border-amber-400/50 shadow-lg mx-auto">
+                  <span className="text-4xl">🏅</span>
+                  <span className="absolute -top-2 -right-2 w-7 h-7 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center text-xs font-extrabold shadow">
+                    ✨
+                  </span>
+                </div>
+                <div>
+                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold uppercase tracking-wider">
+                    ✓ Task Completed
+                  </span>
+                </div>
+                <h3 className="text-2xl font-extrabold text-amber-300 tracking-tight">
+                  Congratulations! 🎉
+                </h3>
+                <p className="text-xs text-slate-200">
+                  অভিনন্দন! আপনার টাস্ক সফলভাবে সম্পন্ন হয়েছে।
+                </p>
               </div>
 
-              <button
-                type="submit"
-                className="w-full py-3 bg-blue-600 hover:bg-blue-700 rounded-xl font-bold text-white shadow-lg"
-              >
-                {authMode === 'login' ? 'Sign In' : 'Register Account'}
-              </button>
-            </form>
+              <div className="p-5 pt-2 space-y-4">
+                <div className="bg-gradient-to-r from-emerald-950/50 to-[#181611] border border-emerald-500/30 rounded-2xl p-5 text-center space-y-1">
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-300">
+                    Reward Credited to Main Wallet
+                  </p>
+                  <p className="text-4xl font-extrabold text-emerald-400 font-mono tracking-tight">
+                    +৳{Number(claimedModalTask.creditedAmount).toFixed(2)}
+                  </p>
+                  <p className="text-xs text-slate-300 pt-1">
+                    {claimedModalTask.task.title}
+                  </p>
+                </div>
 
-            <div className="text-center text-xs text-slate-400">
-              {authMode === 'login' ? (
-                <p>
-                  Don&apos;t have an account?{' '}
-                  <button onClick={() => setAuthMode('signup')} className="text-blue-400 underline">
-                    Sign Up
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-[#0d1526] border border-slate-800 rounded-2xl p-3.5 text-center">
+                    <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                      Today&apos;s Tasks
+                    </p>
+                    <p className="text-sm font-extrabold text-amber-400 mt-1">
+                      {completedTodayCount} / {maxDailyTasks} Done
+                    </p>
+                  </div>
+                  <div className="bg-[#0d1526] border border-slate-800 rounded-2xl p-3.5 text-center">
+                    <p className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+                      Main Wallet
+                    </p>
+                    <p className="text-sm font-extrabold text-emerald-400 font-mono mt-1">
+                      ৳{(userData?.earningsWallet || 0).toFixed(2)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 pt-1">
+                  <button
+                    onClick={() => triggerConfetti()}
+                    className="px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-bold whitespace-nowrap transition active:scale-95"
+                  >
+                    ✨ Confetti 🎉
                   </button>
-                </p>
-              ) : (
-                <p>
-                  Already have an account?{' '}
-                  <button onClick={() => setAuthMode('login')} className="text-blue-400 underline">
-                    Sign In
+                  <button
+                    onClick={() => {
+                      setClaimedModalTask(null);
+                      setActiveTaskModalId(null);
+                    }}
+                    className="flex-1 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 text-slate-950 text-xs font-extrabold shadow-lg transition active:scale-95"
+                  >
+                    Continue Tasks
                   </button>
-                </p>
-              )}
+                </div>
+              </div>
             </div>
+          ) : (
+            <div className="bg-[#09111f] border border-slate-800 rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-950/70 border border-amber-500/40 text-amber-300 text-[10px] font-bold uppercase">
+                    Active Task
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 text-[10px] font-semibold">
+                    {activeTaskModal.category}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold font-mono">
+                    Reward: +৳{Number(activeTaskModal.reward).toFixed(2)}
+                  </span>
+                </div>
+                <button
+                  onClick={() => setActiveTaskModalId(null)}
+                  className="w-7 h-7 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center text-xs shrink-0"
+                >
+                  ✕
+                </button>
+              </div>
 
-            <button
-              onClick={() => setShowAuthModal(false)}
-              className="w-full text-center text-xs text-slate-500 hover:text-slate-300"
-            >
-              Close
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
+              <div>
+                <h3 className="text-lg font-bold text-white">
+                  {activeTaskModal.title}
+                </h3>
+                <p className="text-xs text-slate-400 mt-1">
+                  {activeTaskModal.desc}
+                </p>
+              </div>
 
-// Editable Admin Package Card (Daily Task Limit, Price, Potential, Validity)
-function PackageAdminCard({ pkg, onSave, onDelete }) {
-  const [price, setPrice] = useState(pkg.price);
-  const [dailyTasks, setDailyTasks] = useState(pkg.dailyTasks);
-  const [dailyPotential, setDailyPotential] = useState(pkg.dailyPotential);
-  const [validity, setValidity] = useState(pkg.validity);
+              <div className="bg-[#0c1a2e] border border-sky-500/30 rounded-2xl p-4 space-y-3">
+                <div className="flex justify-between items-center text-[11px] font-bold">
+                  <span className="text-sky-400 uppercase tracking-wider">
+                    Task Link
+                  </span>
+                  <span className="text-slate-300">Available</span>
+                </div>
+                <p className="text-xs text-slate-300">
+                  টাস্কের লিংক দেখতে নিচের বাটনে ক্লিক করুন (টাইমার ইতিমধ্যেই চালু আছে)।
+                </p>
+                <a
+                  href={activeTaskModal.link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block w-full py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white text-xs font-bold text-center shadow-lg"
+                >
+                  ↗ {activeTaskModal.linkLabel || 'Open Task Link'}
+                </a>
+                <p className="text-[11px] text-slate-400 truncate">
+                  🔗 {activeTaskModal.link.replace(/^https?:\/\//, '')}
+                </p>
+              </div>
 
-  useEffect(() => {
-    setPrice(pkg.price);
-    setDailyTasks(pkg.dailyTasks);
-    setDailyPotential(pkg.dailyPotential);
-    setValidity(pkg.validity);
-  }, [pkg]);
+              <div className="bg-[#1b160d] border border-amber-500/40 rounded-2xl p-4 space-y-2.5">
+                <div className="flex justify-between items-center text-[11px] font-bold">
+                  <span className="text-amber-400 uppercase tracking-wider">
+                    Verification Timer
+                  </span>
+                  <span className="text-amber-400">⏱</span>
+                </div>
+                <div className="flex justify-between items-end">
+                  <span className="text-2xl font-extrabold text-white font-mono">
+                    {activeTaskIsRunning ? `${runningTimeLeft}s` : '0s'}
+                  </span>
+                  <span className="text-xs font-semibold text-slate-300">
+                    {activeTaskIsRunning ? 'Running...' : 'Completed'}
+                  </span>
+                </div>
+                <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-700"
+                    style={{
+                      width: `${
+                        activeTaskIsRunning
+                          ? Math.max(
+                              5,
+                              ((activeTaskModal.timerSec - runningTimeLeft) /
+                                Math.max(1, activeTaskModal.timerSec)) *
+                                100
+                            )
+                          : 100
+                      }%`
+                    }}
+                  />
+                </div>
+                <p className="text-[11px] text-slate-300">
+                  {activeTaskIsRunning
+                    ? `আর মাত্র ${runningTimeLeft} সেকেন্ড বাকি...`
+                    : 'টাইমার সম্পন্ন হয়েছে! এখন Claim করুন।'}
+                </p>
+              </div>
 
-  return (
-    <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
-      <div className="flex items-center justify-between">
-        <h4 className="font-bold text-amber-400 text-sm">{pkg.name}</h4>
-        <button
-          type="button"
-          onClick={() => onDelete(pkg.id)}
-          className="px-2.5 py-1 bg-red-950 hover:bg-red-600 text-red-300 hover:text-white border border-red-800 text-[11px] font-semibold rounded-lg"
-        >
-          Delete
-        </button>
-      </div>
-      <div className="grid grid-cols-2 gap-2.5">
-        <div>
-          <label className="text-[10px] text-slate-400 uppercase">Daily Task Limit</label>
-          <input
-            type="number"
-            min="1"
-            value={dailyTasks}
-            onChange={(e) => setDailyTasks(e.target.value)}
-            className="w-full mt-1 bg-slate-900 border border-amber-700/60 rounded-lg p-2 text-xs text-amber-300 font-bold"
-          />
-        </div>
-        <div>
-          <label className="text-[10px] text-slate-400 uppercase">Price (৳)</label>
-          <input
-            type="number"
-            value={price}
-            onChange={(e) => setPrice(e.target.value)}
-            className="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-white"
-          />
-        </div>
-        <div>
-          <label className="text-[10px] text-slate-400 uppercase">Daily Potential (৳)</label>
-          <input
-            type="number"
-            value={dailyPotential}
-            onChange={(e) => setDailyPotential(e.target.value)}
-            className="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-emerald-400"
-          />
-        </div>
-        <div>
-          <label className="text-[10px] text-slate-400 uppercase">Validity</label>
-          <input
-            type="text"
-            value={validity}
-            onChange={(e) => setValidity(e.target.value)}
-            className="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-white"
-          />
-        </div>
-      </div>
-      <button
-        type="button"
-        onClick={() =>
-          onSave({
-            ...pkg,
-            price: Number(price) || 0,
-            dailyTasks: Math.max(1, Number(dailyTasks) || 1),
-            dailyPotential: Number(dailyPotential) || 0,
-            validity: validity || '30 Days'
-          })
-        }
-        className="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-xs font-bold rounded-lg text-white"
-      >
-        Save {pkg.name} Limits
-      </button>
-    </div>
-  );
-}
-
-// Editable Admin User Row
-function UserAdminRow({ usr, folder, onMoveFolder, onUpdate, onToggleBan }) {
-  const [depWallet, setDepWallet] = useState(usr.depositWallet || 0);
-  const [earnWallet, setEarnWallet] = useState(usr.earningsWallet || 0);
-
-  useEffect(() => {
-    setDepWallet(usr.depositWallet || 0);
-    setEarnWallet(usr.earningsWallet || 0);
-  }, [usr.depositWallet, usr.earningsWallet]);
-
-  return (
-    <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
-        <div>
-          <p className="text-sm font-medium text-slate-200">
-            {usr.name || 'No Name'} ({usr.email})
-          </p>
-          <p className="text-xs text-slate-400">
-            Phone: {usr.phone || 'N/A'} | Ref Code:{' '}
-            <span className="text-cyan-400 font-mono">{usr.referralCode || 'N/A'}</span> | Referred By:{' '}
-            <span className="text-indigo-400">{usr.referredBy || 'None'}</span>
-          </p>
-          <p className="text-xs text-slate-400">
-            Package: <span className="text-amber-400">{usr.package || 'None'}</span> | Status:{' '}
-            <span className={usr.status === 'Banned' ? 'text-red-400' : 'text-emerald-400'}>
-              {usr.status || 'Active'}
-            </span>
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {onMoveFolder && (
-            <button
-              type="button"
-              onClick={onMoveFolder}
-              className="px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700"
-            >
-              {folder === 'old' ? '🆕 Move to New' : '📁 Move to Old'}
-            </button>
-          )}
-          {usr.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase() && (
-            <button
-              onClick={onToggleBan}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg text-white ${
-                usr.status === 'Banned' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'
-              }`}
-            >
-              {usr.status === 'Banned' ? 'Unban User' : 'Ban User'}
-            </button>
+              <div className="bg-[#0d1526] border border-slate-800 rounded-2xl p-4 space-y-3">
+                <div className="flex justify-between items-center text-[11px] font-bold">
+                  <span className="text-emerald-400 uppercase tracking-wider">
+                    Claim Reward
+                  </span>
+                  <span>🎁</span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  {activeTaskIsRunning
+                    ? `টাইমার শেষ হলেই Claim বাটন আনলক হবে (${runningTimeLeft}s)।`
+                    : 'নিচের বাটনে ক্লিক করে রিওয়ার্ড সংগ্রহ করুন।'}
+                </p>
+                {activeTaskIsRunning ? (
+                  <button
+                    disabled
+                    className="w-full py-2.5 rounded-xl bg-slate-800 text-slate-400 text-xs font-bold cursor-not-allowed"
+                  >
+                    🔒 Wait {runningTimeLeft}s...
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => handleClaimTask(activeTaskModal)}
+                    className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 text-xs font-extrabold shadow-lg transition active:scale-95"
+                  >
+                    {activeTaskIsDone
+                      ? '🎉 Celebrate Again (Claimed)'
+                      : '🎉 Claim Reward'}
+                  </button>
+                )}
+              </div>
+            </div>
           )}
         </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-3 border-t border-slate-800">
-        <div>
-          <label className="text-[10px] text-slate-400 uppercase tracking-wider">Deposit Wallet (৳)</label>
-          <input
-            type="number"
-            value={depWallet}
-            onChange={(e) => setDepWallet(e.target.value)}
-            className="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-white"
-          />
-        </div>
-        <div>
-          <label className="text-[10px] text-slate-400 uppercase tracking-wider">Earnings Wallet (৳)</label>
-          <input
-            type="number"
-            value={earnWallet}
-            onChange={(e) => setEarnWallet(e.target.value)}
-            className="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-white"
-          />
-        </div>
-        <button
-          onClick={() => onUpdate(Number(depWallet), Number(earnWallet))}
-          className="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-xs font-bold rounded-lg text-white shadow"
-        >
-          Update Balances
-        </button>
-      </div>
+      )}
     </div>
   );
 }
