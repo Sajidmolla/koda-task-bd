@@ -1,20 +1,20 @@
 # KODA Task
 
-React + Vite + Tailwind + Firebase (Auth anonymous + Firestore).
+React + Vite + Tailwind + Firebase (Email/Password + Google login, Firestore).
 
 ## Setup
 1. `npm install`
-2. `cp .env.example .env` ebong Firebase web app er value gula boshan
-3. Firebase Console e Authentication > Sign-in method > **Anonymous** enable korun
-4. Firestore Database create korun
-5. `npm run dev`
+2. `cp .env.example .env` → `VITE_ADMIN_EMAILS` e admin Gmail din
+3. `npm run dev`
 
-## Build
-`npm run build` (output: `dist/`)
+## Firebase Console (ekbar korte hobe)
+1. Authentication → Sign-in method → **Email/Password** ar **Google** enable
+2. Authentication → Settings → Authorized domains e Vercel domain add
+3. Firestore Database create → Rules tab e `firestore.rules` er content paste (admin email boshiye) → Publish
 
-## Vercel deploy
-Firebase config code e default deya ache (project: koda-task-bd-43172), tai env variable chhara-i deploy hobe.
-Firebase Console e ei 3 ta kaj korte hobe:
-1. Authentication → Sign-in method → **Anonymous** enable
-2. Authentication → Settings → Authorized domains e Vercel domain add (`koda-task-bd.vercel.app`)
-3. Firestore Database create (Rules: `firestore.rules` file dekhun)
+## Admin
+`VITE_ADMIN_EMAILS` er Gmail diye login korle (Google login bhalo) Admin Panel dekha jabe.
+Onno keu admin panel dekhbe na, ar Firestore rules o admin ke chhara onno kauke sob data porte/likhte dey na.
+
+## Vercel
+Env variable `VITE_ADMIN_EMAILS` add kore Redeploy korun. `vercel.json` referral link (`/register?ref=...`) er jonno ache.

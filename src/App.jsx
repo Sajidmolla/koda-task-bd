@@ -2,10 +2,11 @@ import React, { useState, useEffect, useRef } from 'react';
 import { initializeApp } from 'firebase/app';
 import {
   getAuth,
-  signInAnonymously,
   signInWithCustomToken,
-  onAuthStateChanged
+  onAuthStateChanged,
+  signOut
 } from 'firebase/auth';
+import AuthScreen from './AuthScreen.jsx';
 import {
   getFirestore,
   doc,
@@ -13,7 +14,10 @@ import {
   updateDoc,
   deleteDoc,
   collection,
-  onSnapshot
+  onSnapshot,
+  getDoc,
+  query,
+  where
 } from 'firebase/firestore';
 
 const env = import.meta.env;
@@ -45,6 +49,13 @@ const appId =
   typeof __app_id !== 'undefined'
     ? __app_id
     : env.VITE_APP_ID || 'koda-task-app';
+
+// Admin Gmail(s). Vercel env VITE_ADMIN_EMAILS (comma separated) diye override kora jay.
+// firestore.rules er isAdmin() te o ekhoni email ta boshate hobe.
+const ADMIN_EMAILS = (env.VITE_ADMIN_EMAILS || 'YOUR_ADMIN_GMAIL@gmail.com')
+  .split(',')
+  .map((e) => e.trim().toLowerCase())
+  .filter(Boolean);
 
 const INITIAL_PACKAGES = [
   {
@@ -182,99 +193,45 @@ const INITIAL_TASKS = [
   }
 ];
 
-const INITIAL_USERS = [
-  {
-    id: 'u1',
-    name: 'Rahim Ahmed',
-    email: 'rahim@kodatask.app',
-    phone: '01711223344',
-    referralCode: 'Rahim-4821',
-    referredBy: 'KODA777',
-    depositWallet: 1500,
-    earningsWallet: 125,
-    referralEarnings: 100,
-    package: 'Standard Pro',
-    status: 'Active',
-    completedTasks: {}
-  },
-  {
-    id: 'u2',
-    name: 'Karim Hasan',
-    email: 'karim@kodatask.app',
-    phone: '01822334455',
-    referralCode: 'Karim-9012',
-    referredBy: 'Rahim-4821',
-    depositWallet: 600,
-    earningsWallet: 40,
-    referralEarnings: 0,
-    package: 'Basic Starter',
-    status: 'Active',
-    completedTasks: {}
-  }
-];
-
-const INITIAL_DEPOSITS = [
-  {
-    id: 'd1',
-    uid: 'u1',
-    email: 'rahim@kodatask.app',
-    method: 'bKash',
-    amount: 1200,
-    trxId: 'BKS982341A',
-    senderPhone: '01711223344',
-    targetTier: 'Standard Pro — ৳1200',
-    status: 'Approved',
-    adminNote: 'Verified & credited',
-    createdAt: '2026-12-17 10:15:22 AM',
-    createdAtMs: Date.parse('2026-12-17 10:15:22 AM')
-  },
-  {
-    id: 'd2',
-    uid: 'u2',
-    email: 'karim@kodatask.app',
-    method: 'Nagad',
-    amount: 500,
-    trxId: 'NGD441209K',
-    senderPhone: '01822334455',
-    targetTier: 'Basic Starter — ৳500',
-    status: 'Pending Verification',
-    adminNote: '—',
-    createdAt: '2026-12-17 04:42:10 PM',
-    createdAtMs: Date.parse('2026-12-17 04:42:10 PM')
-  }
-];
-
-const INITIAL_WITHDRAWALS = [
-  {
-    id: 'w1',
-    uid: 'u1',
-    email: 'rahim@kodatask.app',
-    method: 'bKash',
-    amount: 150,
-    account: '01711223344',
-    status: 'Approved',
-    payoutTrxId: 'PAY-88A12F',
-    adminNote: 'Dispatched via bKash',
-    createdAt: '2026-12-17 11:30:05 AM',
-    createdAtMs: Date.parse('2026-12-17 11:30:05 AM')
-  }
-];
-
 export default function App() {
   const [fbUser, setFbUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [syncError, setSyncError] = useState('');
   const [dbReady, setDbReady] = useState(false);
-  const [role, setRole] = useState('user'); // 'user' | 'admin'
+  const pendingProfileRef = useRef(null);
+  const isAdmin = Boolean(
+    fbUser?.email &&
+      fbUser.emailVerified &&
+      ADMIN_EMAILS.includes(fbUser.email.toLowerCase())
+  );
+  const [roleState, setRoleState] = useState('user');
+  // Non-admin kokhono 'admin' role pabe na
+  const role = isAdmin ? roleState : 'user';
+  const setRole = (r) => setRoleState(isAdmin ? r : 'user');
   const [lang, setLang] = useState('en');
   const [activeTab, setActiveTab] = useState('dashboard');
   const [adminSubTab, setAdminSubTab] = useState('overview');
   const [financeSubTab, setFinanceSubTab] = useState('deposits');
 
-  const [users, setUsers] = useState(INITIAL_USERS);
-  const [currentUserId, setCurrentUserId] = useState('u1');
+  const [adminUsers, setAdminUsers] = useState([]);
+  const [ownUser, setOwnUser] = useState(null);
+  const [teamUsers, setTeamUsers] = useState([]);
+  const currentUserId = fbUser?.uid || '';
+  const users = isAdmin
+    ? adminUsers
+    : [ownUser, ...teamUsers].filter(Boolean);
+  const setUsers = (fn) => {
+    if (isAdmin) {
+      setAdminUsers(fn);
+    } else {
+      const next = typeof fn === 'function' ? fn(users) : fn;
+      setOwnUser(next.find((u) => u.id === currentUserId) || null);
+    }
+  };
   const [packages, setPackages] = useState(INITIAL_PACKAGES);
   const [tasks, setTasks] = useState(INITIAL_TASKS);
-  const [allDeposits, setAllDeposits] = useState(INITIAL_DEPOSITS);
-  const [allWithdrawals, setAllWithdrawals] = useState(INITIAL_WITHDRAWALS);
+  const [allDeposits, setAllDeposits] = useState([]);
+  const [allWithdrawals, setAllWithdrawals] = useState([]);
 
   const [gateways, setGateways] = useState({
     bkash: '01711223344',
@@ -333,8 +290,8 @@ export default function App() {
   const [newTaskTimer, setNewTaskTimer] = useState('8');
   const [newTaskLink, setNewTaskLink] = useState('');
 
-  const userData = users.find((u) => u.id === currentUserId) || users[0] || {};
-  const [profileName, setProfileName] = useState(userData?.name || 'Rahim Ahmed');
+  const userData = users.find((u) => u.id === currentUserId) || {};
+  const [profileName, setProfileName] = useState(userData?.name || '');
 
   useEffect(() => {
     if (userData?.name) {
@@ -377,29 +334,62 @@ export default function App() {
     }
   };
 
-  // One-time Firebase Auth Initialization (RULE 3)
+  // Firebase Auth: real account login (email/password + Google). No anonymous/demo login.
   useEffect(() => {
-    const initAuth = async () => {
-      try {
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          await signInWithCustomToken(auth, __initial_auth_token);
-        } else {
-          await signInAnonymously(auth);
-        }
-      } catch (err) {
-        console.error('Auth error:', err);
-      }
-    };
-    initAuth();
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setFbUser(user);
+      setAuthLoading(false);
     });
+    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+      signInWithCustomToken(auth, __initial_auth_token).catch(() => {});
+    }
     return () => unsubscribe();
   }, []);
 
-  // Firestore Real-Time Sync Listeners (RULE 1, 2, 3)
+  // Prothom login e user er profile document toiri kora
   useEffect(() => {
     if (!fbUser) return;
+    let cancelled = false;
+    (async () => {
+      const ref = doc(db, 'artifacts', appId, 'public', 'data', 'users', fbUser.uid);
+      try {
+        const snap = await getDoc(ref);
+        if (snap.exists() || cancelled) return;
+        const p = pendingProfileRef.current || {};
+        const name =
+          p.name || fbUser.displayName || (fbUser.email || 'User').split('@')[0];
+        const base = name.split(' ')[0].replace(/[^A-Za-z0-9]/g, '') || 'User';
+        await setDoc(ref, {
+          id: fbUser.uid,
+          uid: fbUser.uid,
+          name,
+          email: fbUser.email || '',
+          phone: p.phone || '',
+          referralCode: `${base}-${Math.floor(1000 + Math.random() * 9000)}`,
+          referredBy: p.referredBy || '',
+          depositWallet: 0,
+          earningsWallet: 0,
+          referralEarnings: 0,
+          package: '',
+          status: 'Active',
+          completedTasks: {},
+          createdAtMs: Date.now()
+        });
+        pendingProfileRef.current = null;
+      } catch (err) {
+        console.error('Create profile error:', err);
+        setSyncError(err?.code || err?.message || 'profile error');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [fbUser?.uid]);
+
+  // Firestore real-time listeners (admin sob dekhe, user shudhu nijer data)
+  useEffect(() => {
+    if (!fbUser) return;
+    setSyncError('');
 
     const baseCol = (name) =>
       collection(db, 'artifacts', appId, 'public', 'data', name);
@@ -412,101 +402,157 @@ export default function App() {
       'settings',
       'gateways'
     );
-
-    const unsubUsers = onSnapshot(
-      baseCol('users'),
-      (snap) => {
-        if (snap.empty) {
-          INITIAL_USERS.forEach((u) => {
-            setDoc(doc(baseCol('users'), u.id), u).catch(() => {});
-          });
-        } else {
-          setUsers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        }
-        setDbReady(true);
-      },
-      (err) => console.error('Users sync error:', err)
-    );
-
-    const unsubPackages = onSnapshot(
-      baseCol('packages'),
-      (snap) => {
-        if (snap.empty) {
-          INITIAL_PACKAGES.forEach((p) => {
-            setDoc(doc(baseCol('packages'), p.id), p).catch(() => {});
-          });
-        } else {
-          const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-          list.sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
-          setPackages(list);
-        }
-      },
-      (err) => console.error('Packages sync error:', err)
-    );
-
-    const unsubTasks = onSnapshot(
-      baseCol('tasks'),
-      (snap) => {
-        if (snap.empty) {
-          INITIAL_TASKS.forEach((tItem) => {
-            setDoc(doc(baseCol('tasks'), tItem.id), tItem).catch(() => {});
-          });
-        } else {
-          setTasks(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        }
-      },
-      (err) => console.error('Tasks sync error:', err)
-    );
-
-    const unsubDeposits = onSnapshot(
-      baseCol('deposits'),
-      (snap) => {
-        if (snap.empty) {
-          INITIAL_DEPOSITS.forEach((d) => {
-            setDoc(doc(baseCol('deposits'), d.id), d).catch(() => {});
-          });
-        } else {
-          setAllDeposits(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        }
-      },
-      (err) => console.error('Deposits sync error:', err)
-    );
-
-    const unsubWithdrawals = onSnapshot(
-      baseCol('withdrawals'),
-      (snap) => {
-        if (snap.empty) {
-          INITIAL_WITHDRAWALS.forEach((w) => {
-            setDoc(doc(baseCol('withdrawals'), w.id), w).catch(() => {});
-          });
-        } else {
-          setAllWithdrawals(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        }
-      },
-      (err) => console.error('Withdrawals sync error:', err)
-    );
-
-    const unsubGateways = onSnapshot(
-      settingsDocRef,
-      (snap) => {
-        if (snap.exists()) {
-          setGateways((prev) => ({ ...prev, ...snap.data() }));
-        } else {
-          setDoc(settingsDocRef, gateways).catch(() => {});
-        }
-      },
-      (err) => console.error('Gateways sync error:', err)
-    );
-
-    return () => {
-      unsubUsers();
-      unsubPackages();
-      unsubTasks();
-      unsubDeposits();
-      unsubWithdrawals();
-      unsubGateways();
+    const onErr = (label) => (err) => {
+      console.error(`${label} sync error:`, err);
+      setSyncError(`${label}: ${err?.code || err?.message}`);
     };
-  }, [fbUser]);
+    const unsubs = [];
+
+    if (isAdmin) {
+      unsubs.push(
+        onSnapshot(
+          baseCol('users'),
+          (snap) => {
+            setAdminUsers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+            setDbReady(true);
+          },
+          onErr('users')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          baseCol('deposits'),
+          (snap) =>
+            setAllDeposits(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+          onErr('deposits')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          baseCol('withdrawals'),
+          (snap) =>
+            setAllWithdrawals(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+          onErr('withdrawals')
+        )
+      );
+    } else {
+      unsubs.push(
+        onSnapshot(
+          doc(baseCol('users'), fbUser.uid),
+          (snap) => {
+            setOwnUser(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+            setDbReady(true);
+          },
+          onErr('profile')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(baseCol('deposits'), where('uid', '==', fbUser.uid)),
+          (snap) =>
+            setAllDeposits(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+          onErr('deposits')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(baseCol('withdrawals'), where('uid', '==', fbUser.uid)),
+          (snap) =>
+            setAllWithdrawals(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+          onErr('withdrawals')
+        )
+      );
+    }
+
+    unsubs.push(
+      onSnapshot(
+        baseCol('packages'),
+        (snap) => {
+          if (snap.empty) {
+            if (isAdmin) {
+              INITIAL_PACKAGES.forEach((p) => {
+                setDoc(doc(baseCol('packages'), p.id), p).catch(() => {});
+              });
+            }
+          } else {
+            const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            list.sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
+            setPackages(list);
+          }
+        },
+        onErr('packages')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        baseCol('tasks'),
+        (snap) => {
+          if (snap.empty) {
+            if (isAdmin) {
+              INITIAL_TASKS.forEach((tItem) => {
+                setDoc(doc(baseCol('tasks'), tItem.id), tItem).catch(() => {});
+              });
+            }
+          } else {
+            setTasks(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+          }
+        },
+        onErr('tasks')
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        settingsDocRef,
+        (snap) => {
+          if (snap.exists()) {
+            setGateways((prev) => ({ ...prev, ...snap.data() }));
+          } else if (isAdmin) {
+            setDoc(settingsDocRef, gateways).catch(() => {});
+          }
+        },
+        onErr('settings')
+      )
+    );
+
+    return () => unsubs.forEach((u) => u());
+  }, [fbUser?.uid, isAdmin]);
+
+  // Referral team (non-admin): jara amar code diye join korechhe
+  useEffect(() => {
+    if (!fbUser || isAdmin || !ownUser?.referralCode) return;
+    const unsub = onSnapshot(
+      query(
+        collection(db, 'artifacts', appId, 'public', 'data', 'users'),
+        where('referredBy', '==', ownUser.referralCode)
+      ),
+      (snap) => setTeamUsers(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      (err) => console.error('Team sync error:', err)
+    );
+    return () => unsub();
+  }, [fbUser?.uid, isAdmin, ownUser?.referralCode]);
+
+  // Admin login korle by default Admin Panel e jabe
+  useEffect(() => {
+    if (isAdmin) setRoleState('admin');
+  }, [isAdmin]);
+
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+    } catch (err) {
+      console.error(err);
+    }
+    setOwnUser(null);
+    setTeamUsers([]);
+    setAdminUsers([]);
+    setAllDeposits([]);
+    setAllWithdrawals([]);
+    setDbReady(false);
+    setRoleState('user');
+    setActiveTab('dashboard');
+  };
 
   const syncDoc = (colName, id, data) => {
     if (!fbUser) return;
@@ -1100,6 +1146,55 @@ export default function App() {
     </div>
   );
 
+  // ---- Auth gates: login chhara app dekha jabe na ----
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#070d18] text-slate-400 flex items-center justify-center text-sm">
+        Loading...
+      </div>
+    );
+  }
+  if (!fbUser) {
+    return (
+      <AuthScreen
+        auth={auth}
+        pendingProfileRef={pendingProfileRef}
+        logoUrl={gateways.siteLogo}
+      />
+    );
+  }
+  if (!userData?.id) {
+    return (
+      <div className="min-h-screen bg-[#070d18] text-slate-300 flex items-center justify-center px-4">
+        <div className="max-w-md w-full text-center space-y-4">
+          {syncError ? (
+            <>
+              <p className="text-red-300 text-sm font-semibold">
+                Data load hocche na
+              </p>
+              <p className="text-xs text-red-200/80 bg-red-950/50 border border-red-500/30 rounded-lg p-3 break-words">
+                {syncError}
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Firestore Rules publish kora ache kina ar Firestore Database
+                create kora ache kina check korun.
+              </p>
+            </>
+          ) : (
+            <p className="text-sm text-slate-400">Account load hocche...</p>
+          )}
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold rounded-lg"
+          >
+            Logout
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#060b16] text-slate-100 font-sans flex flex-col justify-between relative overflow-x-hidden">
       {/* Fullscreen Confetti Canvas */}
@@ -1165,6 +1260,13 @@ export default function App() {
                 >
                   👤
                 </button>
+                <button
+                  onClick={handleLogout}
+                  className="p-1.5 bg-red-950/60 rounded-full border border-red-500/30 text-xs"
+                  title="Logout"
+                >
+                  🚪
+                </button>
               </div>
             </div>
 
@@ -1188,6 +1290,7 @@ export default function App() {
                   </button>
                 );
               })}
+              {isAdmin && (
               <button
                 onClick={() => setRole(role === 'user' ? 'admin' : 'user')}
                 className={`px-3 py-1.5 md:py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
@@ -1198,6 +1301,7 @@ export default function App() {
               >
                 ⚙️ {t[lang].adminPanel}
               </button>
+              )}
             </nav>
 
             <div className="hidden md:flex items-center gap-2.5">
@@ -1218,6 +1322,12 @@ export default function App() {
                 <span className="text-xs text-slate-200 font-medium truncate max-w-[100px]">
                   {role === 'admin' ? 'Admin' : userData?.name}
                 </span>
+              </button>
+              <button
+                onClick={handleLogout}
+                className="px-3 py-1.5 bg-red-950/60 hover:bg-red-900/60 text-red-300 text-xs font-semibold rounded-lg border border-red-500/30 transition"
+              >
+                🚪 Logout
               </button>
             </div>
           </div>
@@ -2429,16 +2539,26 @@ export default function App() {
                   <span>✈️</span>
                   <span>Contact Telegram Support</span>
                 </a>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRole('admin');
-                    setAdminSubTab('users');
-                  }}
-                  className="w-full sm:w-auto px-5 py-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold rounded-xl transition"
-                >
-                  Manage in Admin Panel
-                </button>
+                {isAdmin ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRole('admin');
+                      setAdminSubTab('users');
+                    }}
+                    className="w-full sm:w-auto px-5 py-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold rounded-xl transition"
+                  >
+                    Manage in Admin Panel
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="w-full sm:w-auto px-5 py-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold rounded-xl transition"
+                  >
+                    Logout
+                  </button>
+                )}
               </div>
             </div>
           ) : activeTab === 'dashboard' ? (
@@ -3739,10 +3859,7 @@ export default function App() {
                 <div className="pt-4 border-t border-slate-800/80">
                   <button
                     type="button"
-                    onClick={() => {
-                      notify('Logged out (Preview mode).', 'info');
-                      setActiveTab('dashboard');
-                    }}
+                    onClick={handleLogout}
                     className="w-full py-3.5 bg-red-600 hover:bg-red-500 text-white text-sm font-bold rounded-xl shadow-lg shadow-red-900/20 transition flex items-center justify-center gap-2 active:scale-[0.99]"
                   >
                     <span>🚪</span>
