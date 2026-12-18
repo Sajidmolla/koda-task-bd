@@ -1,0 +1,72 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // >>> Nich-er email ta apnar ADMIN GMAIL diye bodlan (App er VITE_ADMIN_EMAILS er sathe same) <<<
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email.lower() in ['admin@gmail.com'];
+    }
+    function signedIn() { return request.auth != null; }
+
+    match /artifacts/{appId}/public/data {
+
+      // Users: nijer doc ta nijei dekhte/edit korte pabe, admin sob
+      match /users/{uid} {
+        allow get: if isAdmin() || (signedIn() && request.auth.uid == uid);
+        // Referral team list: jara amar referral code diye join korechhe
+        allow list: if isAdmin()
+          || (signedIn() && resource.data.referredBy ==
+              get(/databases/$(database)/documents/artifacts/$(appId)/public/data/users/$(request.auth.uid)).data.referralCode);
+        allow create: if signedIn() && request.auth.uid == uid
+          && request.resource.data.uid == uid
+          && request.resource.data.depositWallet == 0
+          && request.resource.data.earningsWallet == 0
+          && request.resource.data.referralEarnings == 0
+          && request.resource.data.status == 'Active';
+        allow update: if isAdmin()
+          || (signedIn() && request.auth.uid == uid
+              && !request.resource.data.diff(resource.data).affectedKeys()
+                   .hasAny(['uid', 'id', 'email', 'status', 'banReason', 'referralCode', 'referredBy']));
+        allow delete: if isAdmin();
+      }
+
+      // Deposits / Withdrawals: user shudhu nijerta, admin sob
+      match /deposits/{id} {
+        allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+        allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+          && request.resource.data.status == 'Pending Verification';
+        allow update, delete: if isAdmin();
+      }
+      match /withdrawals/{id} {
+        allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+        allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+          && request.resource.data.status == 'Pending';
+        allow update, delete: if isAdmin();
+      }
+
+      // Packages / Tasks / Settings: sobai pore, shudhu admin likhte pare
+      match /packages/{id} {
+        allow read: if signedIn();
+        allow write: if isAdmin();
+      }
+      match /tasks/{id} {
+        allow read: if signedIn();
+        allow write: if isAdmin();
+      }
+      // Branding (logo, loading screen, login portal) — login chhara-i sobai pore, shudhu admin likhte pare
+      match /settings/branding {
+        allow read: if true;
+        allow write: if isAdmin();
+      }
+      match /settings/{id} {
+        allow read: if signedIn();
+        allow write: if isAdmin();
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
