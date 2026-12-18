@@ -1,10 +1,42 @@
-// Branding / Loading screen / Login portal er default setting.
-// Admin Panel → Branding theke ei gula bodlano jay (Firestore: settings/branding, public read).
+// Branding / Footer / Payment Gateways & Logos / Ads / Loading Screen defaults
+// Firestore: artifacts/{appId}/public/data/settings/branding (public read)
 
 export const DEFAULT_BRANDING = {
   logo: '',
+  favicon: '',
   brandName: 'KODA Task',
-  tagline: 'স্মার্ট অনলাইন ইনকাম প্ল্যাটফর্ম',
+  tagline: 'Membership-Based Task Platform',
+  primaryColor: '#f59e0b',
+  secondaryColor: '#10b981',
+  updatedAtMs: 0,
+  footer: {
+    text: 'Membership-Based Task Platform',
+    badge: 'Personal Deposit Verification',
+    copyright: '© 2026 KODA Task',
+    telegramUrl: 'https://t.me/Yours_support_admin',
+    facebookUrl: '',
+    youtubeUrl: ''
+  },
+  gateways: {
+    bkash: '01711223344',
+    nagad: '01822334455',
+    rocket: '01933445566',
+    binance: '294810375',
+    minWithdraw: 200,
+    specialReferral: 'KODA777',
+    bkashIcon: '',
+    nagadIcon: '',
+    rocketIcon: ''
+  },
+  ads: {
+    enabled: false,
+    badge: 'Notice',
+    title: 'VIP Task & Referral Boost',
+    subtitle: 'Upgrade your membership to unlock higher daily task limits.',
+    ctaText: 'View Plans',
+    ctaTab: 'membership',
+    link: ''
+  },
   loading: {
     enabled: true,
     title: 'KODA Task',
@@ -47,17 +79,19 @@ export const mergeBranding = (data) => {
   return {
     ...DEFAULT_BRANDING,
     ...d,
+    footer: { ...DEFAULT_BRANDING.footer, ...(d.footer || {}) },
+    gateways: { ...DEFAULT_BRANDING.gateways, ...(d.gateways || {}) },
+    ads: { ...DEFAULT_BRANDING.ads, ...(d.ads || {}) },
     loading: { ...DEFAULT_BRANDING.loading, ...(d.loading || {}) },
     portal: {
       ...DEFAULT_BRANDING.portal,
       ...(d.portal || {}),
-      features:
-        Array.isArray(f) && f.length ? f : DEFAULT_BRANDING.portal.features
+      features: Array.isArray(f) && f.length ? f : DEFAULT_BRANDING.portal.features
     }
   };
 };
 
-const KEY = 'koda_branding_v2';
+const KEY = 'koda_branding_v3';
 
 export const loadCachedBranding = () => {
   try {
@@ -77,8 +111,7 @@ export const cacheBranding = (b) => {
   }
 };
 
-// Logo chhoto (compress) kore data URL banay, jate Firestore e save hoy
-export const compressImageFile = (file, maxSize = 320) =>
+export const compressImageFile = (file, maxSize = 512) =>
   new Promise((resolve, reject) => {
     if (file.type === 'image/svg+xml') {
       const r = new FileReader();
