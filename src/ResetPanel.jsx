@@ -1,15 +1,48 @@
 import React, { useState } from 'react';
 
+// Password plain text e rakha hoyni, shudhu SHA-256 hash
+const RESET_HASH = '208518668707e093c6dbb31a624202658e00bb7014ac635910a5020f8ea7e643';
+
+const sha256 = async (text) => {
+  const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+};
+
 export default function ResetPanel({ onReset, notify }) {
-  const [text, setText] = useState('');
+  const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [fails, setFails] = useState(0);
+  const [lockedUntil, setLockedUntil] = useState(0);
 
   const run = async () => {
+    setError('');
+    if (Date.now() < lockedUntil) {
+      setError('Onek bhul chesta. Kichukkhon pore abar try korun.');
+      return;
+    }
+    if (!window.crypto?.subtle) {
+      setError('Ei browser e password check kora jacchhe na (HTTPS lagbe).');
+      return;
+    }
     setBusy(true);
     try {
+      const ok = (await sha256(pw)) === RESET_HASH;
+      if (!ok) {
+        const n = fails + 1;
+        setFails(n);
+        if (n >= 3) {
+          setLockedUntil(Date.now() + 30000);
+          setFails(0);
+          setError('3 bar bhul. 30 second opekkha korun.');
+        } else {
+          setError('Password vul.');
+        }
+        return;
+      }
       const n = await onReset();
       notify(`Reset complete! ${n} ta document muchhe geche.`, 'success');
-      setText('');
+      setPw('');
     } catch (err) {
       console.error(err);
       notify('Reset hoyni: ' + (err?.code || err?.message), 'error');
@@ -23,7 +56,7 @@ export default function ResetPanel({ onReset, notify }) {
       <div>
         <h3 className="text-lg font-semibold text-red-300">🧹 Data Reset (Admin bade shob fresh)</h3>
         <p className="text-xs text-slate-400 mt-0.5">
-          Ei kaj ta ferot nea jabe na. Shuru korar age nishchit hon.
+          Ei kaj ta ferot nea jabe na. Password dile tarpor reset hobe.
         </p>
       </div>
 
@@ -54,26 +87,34 @@ export default function ResetPanel({ onReset, notify }) {
         Console → Authentication → Users theke shobai delete korun.
       </p>
 
-      <div className="space-y-2">
-        <label className="text-xs font-semibold text-slate-300">
-          Nishchit korte niche <span className="font-mono text-red-300">RESET</span> likhun
-        </label>
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="RESET"
-          className="w-full sm:w-64 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white font-mono"
-        />
-      </div>
-
-      <button
-        type="button"
-        disabled={text !== 'RESET' || busy}
-        onClick={run}
-        className="px-6 py-2.5 bg-red-600 hover:bg-red-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-bold rounded-xl"
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (pw && !busy) run();
+        }}
+        autoComplete="off"
+        className="space-y-2"
       >
-        {busy ? 'Muchha hocche...' : '🧹 Shob data muchhe fresh korun'}
-      </button>
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+          <button
+            type="submit"
+            disabled={!pw || busy}
+            className="px-6 py-3 bg-red-600 hover:bg-red-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-bold rounded-xl whitespace-nowrap"
+          >
+            {busy ? 'Muchha hocche...' : '🧹 Data Reset'}
+          </button>
+          <input
+            type="password"
+            name="reset-secret"
+            autoComplete="new-password"
+            value={pw}
+            onChange={(e) => setPw(e.target.value)}
+            placeholder="Reset Password"
+            className="flex-1 sm:max-w-xs bg-slate-950 border border-slate-800 focus:border-red-500/60 focus:outline-none rounded-xl px-4 py-3 text-sm text-white"
+          />
+        </div>
+        {error ? <p className="text-xs text-red-300">⚠ {error}</p> : null}
+      </form>
     </div>
   );
 }
