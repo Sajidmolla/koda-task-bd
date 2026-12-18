@@ -4,7 +4,6 @@ import {
   getAuth,
   signInWithCustomToken,
   onAuthStateChanged,
-  sendEmailVerification,
   signOut
 } from 'firebase/auth';
 import AuthScreen from './AuthScreen.jsx';
@@ -201,9 +200,7 @@ export default function App() {
   const [dbReady, setDbReady] = useState(false);
   const pendingProfileRef = useRef(null);
   const isAdmin = Boolean(
-    fbUser?.email &&
-      fbUser.emailVerified &&
-      ADMIN_EMAILS.includes(fbUser.email.toLowerCase())
+    fbUser?.email && ADMIN_EMAILS.includes(fbUser.email.toLowerCase())
   );
   const [roleState, setRoleState] = useState('user');
   // Non-admin kokhono 'admin' role pabe na
@@ -538,29 +535,6 @@ export default function App() {
   useEffect(() => {
     if (isAdmin) setRoleState('admin');
   }, [isAdmin]);
-
-  const needsAdminVerify = Boolean(
-    fbUser?.email &&
-      ADMIN_EMAILS.includes(fbUser.email.toLowerCase()) &&
-      !fbUser.emailVerified
-  );
-  const handleSendVerify = async () => {
-    try {
-      await sendEmailVerification(fbUser);
-      notify('Verification email pathano hoyeche. Inbox/Spam check korun.', 'success');
-    } catch (err) {
-      notify('Verify email pathano jayni: ' + (err?.code || err?.message), 'error');
-    }
-  };
-  const handleRefreshVerify = async () => {
-    try {
-      await fbUser.reload();
-      await fbUser.getIdToken(true);
-    } catch (err) {
-      console.error(err);
-    }
-    window.location.reload();
-  };
 
   const handleLogout = async () => {
     try {
@@ -1243,28 +1217,6 @@ export default function App() {
       )}
 
       <div>
-        {needsAdminVerify && (
-          <div className="bg-amber-950/90 border-b border-amber-500/50 text-amber-100 text-xs px-4 py-3 flex flex-wrap items-center justify-center gap-2">
-            <span>
-              Admin email ({fbUser.email}) verify kora nai, tai Admin Panel dekhacche na.
-              Verify korun, othoba logout kore <b>Continue with Google</b> diye login korun.
-            </span>
-            <button
-              type="button"
-              onClick={handleSendVerify}
-              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-lg"
-            >
-              Verification email pathan
-            </button>
-            <button
-              type="button"
-              onClick={handleRefreshVerify}
-              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded-lg font-semibold"
-            >
-              Verify korechhi, refresh
-            </button>
-          </div>
-        )}
         {!firebaseReady && (
           <div className="bg-red-950/90 border-b border-red-500/50 text-red-200 text-xs text-center px-4 py-2.5">
             ⚠ Firebase config set kora nai. Vercel → Settings → Environment Variables e
