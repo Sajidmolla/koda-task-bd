@@ -6,7 +6,7 @@ service cloud.firestore {
     function isAdmin() {
       return request.auth != null
         && request.auth.token.email_verified == true
-        && request.auth.token.email.lower() in ['your_admin_gmail@gmail.com'];
+        && request.auth.token.email.lower() in ['admin@gmail.com'];
     }
     function signedIn() { return request.auth != null; }
 

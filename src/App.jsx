@@ -52,7 +52,7 @@ const appId =
 
 // Admin Gmail(s). Vercel env VITE_ADMIN_EMAILS (comma separated) diye override kora jay.
 // firestore.rules er isAdmin() te o ekhoni email ta boshate hobe.
-const ADMIN_EMAILS = (env.VITE_ADMIN_EMAILS || 'YOUR_ADMIN_GMAIL@gmail.com')
+const ADMIN_EMAILS = (env.VITE_ADMIN_EMAILS || 'admin@gmail.com')
   .split(',')
   .map((e) => e.trim().toLowerCase())
   .filter(Boolean);
