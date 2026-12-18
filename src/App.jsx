@@ -10,6 +10,7 @@ import AuthScreen from './AuthScreen.jsx';
 import SplashScreen from './SplashScreen.jsx';
 import BrandingEditor from './BrandingEditor.jsx';
 import ResetPanel from './ResetPanel.jsx';
+import TaskManager from './TaskManager.jsx';
 import {
   loadCachedBranding,
   cacheBranding,
@@ -484,16 +485,31 @@ export default function App() {
       );
     }
 
+    // Default packages/tasks shudhu ekbar (admin) seed hoy. Pore delete korle abar ashe na.
+    const initRef = (name) =>
+      doc(db, 'artifacts', appId, 'public', 'data', 'settings', `init_${name}`);
+    const handleEmpty = async (name, defaults, setter) => {
+      try {
+        const init = await getDoc(initRef(name));
+        if (init.exists()) {
+          setter([]);
+        } else if (isAdmin) {
+          await setDoc(initRef(name), { at: Date.now() });
+          defaults.forEach((item) => {
+            setDoc(doc(baseCol(name), item.id), item).catch(() => {});
+          });
+        }
+      } catch (e) {
+        /* ignore */
+      }
+    };
+
     unsubs.push(
       onSnapshot(
         baseCol('packages'),
         (snap) => {
           if (snap.empty) {
-            if (isAdmin) {
-              INITIAL_PACKAGES.forEach((p) => {
-                setDoc(doc(baseCol('packages'), p.id), p).catch(() => {});
-              });
-            }
+            handleEmpty('packages', INITIAL_PACKAGES, setPackages);
           } else {
             const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
             list.sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
@@ -509,13 +525,14 @@ export default function App() {
         baseCol('tasks'),
         (snap) => {
           if (snap.empty) {
-            if (isAdmin) {
-              INITIAL_TASKS.forEach((tItem) => {
-                setDoc(doc(baseCol('tasks'), tItem.id), tItem).catch(() => {});
-              });
-            }
+            handleEmpty('tasks', INITIAL_TASKS, setTasks);
           } else {
-            setTasks(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+            const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            list.sort(
+              (a, b) =>
+                (a.createdAtMs || Number(a.id) || 0) - (b.createdAtMs || Number(b.id) || 0)
+            );
+            setTasks(list);
           }
         },
         onErr('tasks')
@@ -2129,6 +2146,25 @@ export default function App() {
                     ))}
                   </div>
                 </div>
+              )}
+
+              {adminSubTab === 'tasks' && (
+                <TaskManager
+                  tasks={tasks}
+                  notify={notify}
+                  onSave={(t) => {
+                    setTasks((prev) =>
+                      prev.some((x) => x.id === t.id)
+                        ? prev.map((x) => (x.id === t.id ? t : x))
+                        : [...prev, t]
+                    );
+                    syncDoc('tasks', t.id, t);
+                  }}
+                  onDelete={(id) => {
+                    setTasks((prev) => prev.filter((x) => x.id !== id));
+                    removeDoc('tasks', id);
+                  }}
+                />
               )}
 
               {adminSubTab === 'users' && (
