@@ -7,6 +7,9 @@ import {
   signOut
 } from 'firebase/auth';
 import AuthScreen from './AuthScreen.jsx';
+import SplashScreen from './SplashScreen.jsx';
+import BrandingEditor from './BrandingEditor.jsx';
+import { loadCachedBranding, cacheBranding, mergeBranding } from './branding.js';
 import {
   getFirestore,
   doc,
@@ -199,6 +202,10 @@ export default function App() {
   const [syncError, setSyncError] = useState('');
   const [dbReady, setDbReady] = useState(false);
   const pendingProfileRef = useRef(null);
+  const [branding, setBranding] = useState(() => loadCachedBranding());
+  const [brandingReady, setBrandingReady] = useState(false);
+  const [minDone, setMinDone] = useState(false);
+  const siteLogo = branding.logo || '';
   const isAdmin = Boolean(
     fbUser?.email && ADMIN_EMAILS.includes(fbUser.email.toLowerCase())
   );
@@ -531,14 +538,65 @@ export default function App() {
     return () => unsub();
   }, [fbUser?.uid, isAdmin, ownUser?.referralCode]);
 
-  // Admin er set kora logo ta save rakhi, jate login screen e o dekhay
+  // Branding (logo, loading screen, login portal): login chhara-i public read hoy
   useEffect(() => {
+    const ref = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'branding');
+    const safety = setTimeout(() => setBrandingReady(true), 3000);
+    const unsub = onSnapshot(
+      ref,
+      (snap) => {
+        if (snap.exists()) {
+          const merged = mergeBranding(snap.data());
+          setBranding(merged);
+          cacheBranding(merged);
+        }
+        setBrandingReady(true);
+      },
+      (err) => {
+        console.error('Branding sync error:', err);
+        setBrandingReady(true);
+      }
+    );
+    return () => {
+      clearTimeout(safety);
+      unsub();
+    };
+  }, []);
+
+  // Loading screen er minimum somoy
+  useEffect(() => {
+    const ms = branding.loading.enabled ? (branding.loading.minSeconds || 0) * 1000 : 0;
+    const timer = setTimeout(() => setMinDone(true), ms);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const saveBranding = async (data) => {
     try {
-      if (gateways.siteLogo) localStorage.setItem('koda_logo', gateways.siteLogo);
-    } catch (e) {
-      /* ignore */
+      const clean = JSON.parse(JSON.stringify(data));
+      if (JSON.stringify(clean).length > 900000) {
+        notify('Branding data onek boro (logo chhoto korun).', 'error');
+        return;
+      }
+      await setDoc(
+        doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'branding'),
+        clean
+      );
+      notify('Branding save hoyeche! Shob user er site e live.', 'success');
+    } catch (err) {
+      console.error(err);
+      notify('Save hoyni: ' + (err?.code || err?.message), 'error');
     }
-  }, [gateways.siteLogo]);
+  };
+
+  // Purano gateways logo thakle ekbar branding e niye ashi (admin)
+  useEffect(() => {
+    if (!isAdmin || !brandingReady || branding.logo || !gateways.siteLogo) return;
+    if (gateways.siteLogo.length > 600000) return;
+    setDoc(
+      doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'branding'),
+      { ...branding, logo: gateways.siteLogo }
+    ).catch(() => {});
+  }, [isAdmin, brandingReady, gateways.siteLogo]);
 
   // Admin login korle by default Admin Panel e jabe
   useEffect(() => {
@@ -1154,48 +1212,36 @@ export default function App() {
   );
 
   // ---- Auth gates: login chhara app dekha jabe na ----
-  if (authLoading) {
-    return (
-      <div className="min-h-screen bg-[#070d18] text-slate-400 flex items-center justify-center text-sm">
-        Loading...
-      </div>
-    );
+  if (authLoading || !brandingReady || !minDone) {
+    return <SplashScreen branding={branding} />;
   }
   if (!fbUser) {
     return (
       <AuthScreen
         auth={auth}
         pendingProfileRef={pendingProfileRef}
-        logoUrl={gateways.siteLogo}
+        branding={branding}
       />
     );
   }
   if (!userData?.id) {
+    if (!syncError) return <SplashScreen branding={branding} />;
     return (
       <div className="min-h-screen bg-[#070d18] text-slate-300 flex items-center justify-center px-4">
         <div className="max-w-md w-full text-center space-y-4">
-          {syncError ? (
-            <>
-              <p className="text-red-300 text-sm font-semibold">
-                Data load hocche na
-              </p>
-              <p className="text-xs text-red-200/80 bg-red-950/50 border border-red-500/30 rounded-lg p-3 break-words">
-                {syncError}
-              </p>
-              <p className="text-[11px] text-slate-500">
-                Firestore Rules publish kora ache kina ar Firestore Database
-                create kora ache kina check korun.
-              </p>
-            </>
-          ) : (
-            <p className="text-sm text-slate-400">Account load hocche...</p>
-          )}
+          <p className="text-red-300 text-sm font-semibold">ডেটা লোড হচ্ছে না</p>
+          <p className="text-xs text-red-200/80 bg-red-950/50 border border-red-500/30 rounded-lg p-3 break-words">
+            {syncError}
+          </p>
+          <p className="text-[11px] text-slate-500">
+            Firestore Rules publish করা আছে কিনা এবং Firestore Database তৈরি করা আছে কিনা দেখুন।
+          </p>
           <button
             type="button"
             onClick={handleLogout}
             className="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold rounded-lg"
           >
-            Logout
+            লগআউট
           </button>
         </div>
       </div>
@@ -1237,16 +1283,16 @@ export default function App() {
           <div className="max-w-7xl mx-auto px-3 md:px-6 py-3 flex flex-col md:flex-row justify-between items-center gap-3">
             <div className="flex items-center justify-between w-full md:w-auto gap-4">
               <div className="flex items-center gap-2.5">
-                {gateways.siteLogo && (
+                {(
                   <img
-                    src={gateways.siteLogo}
+                    src={siteLogo || '/logo.svg'}
                     alt="Website Logo"
                     className="w-9 h-9 rounded-xl object-contain bg-slate-900/90 border border-slate-700/70 p-1 shrink-0"
                   />
                 )}
                 <div>
                   <h1 className="text-lg md:text-xl font-extrabold text-blue-400 tracking-wide leading-tight">
-                    {t[lang].brand}
+                    {branding.brandName || t[lang].brand}
                   </h1>
                   <p className="text-[10px] text-slate-400">{t[lang].subBrand}</p>
                 </div>
@@ -1360,7 +1406,8 @@ export default function App() {
                   { id: 'packages', label: '📦 Packages & Limits' },
                   { id: 'tasks', label: '✨ Tasks' },
                   { id: 'users', label: '👤 Users' },
-                  { id: 'gateways', label: '⚙️ Gateways' }
+                  { id: 'gateways', label: '⚙️ Gateways' },
+                  { id: 'branding', label: '🎨 Branding' }
                 ].map((sub) => (
                   <button
                     key={sub.id}
@@ -2240,6 +2287,17 @@ export default function App() {
                 </div>
               )}
 
+              {adminSubTab === 'branding' && (
+                <div className="bg-[#0d1526] border border-slate-800 p-4 md:p-6 rounded-2xl shadow-xl">
+                  <BrandingEditor
+                    key={brandingReady ? JSON.stringify(branding).length : 0}
+                    branding={branding}
+                    onSave={saveBranding}
+                    notify={notify}
+                  />
+                </div>
+              )}
+
               {adminSubTab === 'gateways' && (
                 <div className="bg-[#0d1526] border border-slate-800 p-5 md:p-6 rounded-2xl shadow-xl space-y-6">
                   <div>
@@ -2338,82 +2396,20 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Website Logo Upload / URL Section */}
-                  <div className="pt-3 border-t border-slate-800 space-y-3">
-                    <h4 className="text-sm font-semibold text-slate-200">
-                      Website Logo (Header & Footer)
-                    </h4>
-                    <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center gap-4">
-                      {gateways.siteLogo ? (
-                        <div className="w-20 h-16 bg-slate-900 border border-slate-700 rounded-xl flex items-center justify-center p-2 shrink-0">
-                          <img
-                            src={gateways.siteLogo}
-                            alt="Website Logo Preview"
-                            className="max-h-full max-w-full object-contain"
-                          />
-                        </div>
-                      ) : (
-                        <div className="w-20 h-16 bg-slate-900 border border-dashed border-slate-700 rounded-xl flex items-center justify-center text-[10px] text-slate-500 shrink-0">
-                          No Logo
-                        </div>
-                      )}
-                      <div className="flex-1 w-full space-y-2.5">
-                        <input
-                          type="text"
-                          placeholder="Paste Website Logo PNG/JPG/SVG URL..."
-                          value={
-                            gateways.siteLogo?.startsWith('data:')
-                              ? ''
-                              : gateways.siteLogo || ''
-                          }
-                          onChange={(e) =>
-                            setGateways({
-                              ...gateways,
-                              siteLogo: e.target.value
-                            })
-                          }
-                          className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2.5 text-xs text-white font-mono"
-                        />
-                        <div className="flex flex-wrap items-center gap-2">
-                          <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 text-xs font-semibold cursor-pointer transition">
-                            <span>📤</span>
-                            <span>Upload Website Logo</span>
-                            <input
-                              type="file"
-                              accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml"
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                if (!file) return;
-                                const reader = new FileReader();
-                                reader.onload = () => {
-                                  setGateways((prev) => ({
-                                    ...prev,
-                                    siteLogo: reader.result
-                                  }));
-                                  notify('Website logo uploaded!', 'success');
-                                };
-                                reader.readAsDataURL(file);
-                              }}
-                              className="hidden"
-                            />
-                          </label>
-                          {gateways.siteLogo && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setGateways((prev) => ({
-                                  ...prev,
-                                  siteLogo: ''
-                                }))
-                              }
-                              className="px-3 py-2 rounded-lg bg-red-950/60 hover:bg-red-900/60 border border-red-500/40 text-red-300 text-xs font-semibold transition"
-                            >
-                              Remove Logo
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
+                  {/* Website Logo ekhon Branding tab theke */}
+                  <div className="pt-3 border-t border-slate-800 space-y-2">
+                    <h4 className="text-sm font-semibold text-slate-200">Website Logo</h4>
+                    <p className="text-xs text-slate-400">
+                      Logo, loading screen ar login portal ekhon <b>🎨 Branding</b> tab theke
+                      change korben (database e save thake, refresh dileo jabe na).
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setAdminSubTab('branding')}
+                      className="px-4 py-2 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 text-xs font-semibold"
+                    >
+                      🎨 Branding tab e jan
+                    </button>
                   </div>
 
                   {/* Provider Logo Upload / URL Section */}
@@ -3902,14 +3898,14 @@ export default function App() {
       <footer className="bg-[#0d1526] border-t border-slate-800 py-4 px-4 md:px-6 mt-10 text-xs text-slate-400">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-3">
           <div className="flex flex-wrap items-center gap-2 justify-center">
-            {gateways.siteLogo && (
+            {siteLogo && (
               <img
-                src={gateways.siteLogo}
+                src={siteLogo}
                 alt="Website Logo"
                 className="w-6 h-6 rounded object-contain bg-slate-900 border border-slate-700/70 p-0.5"
               />
             )}
-            <span className="font-bold text-blue-400">KODA Task</span>
+            <span className="font-bold text-blue-400">{branding.brandName}</span>
             <span>•</span>
             <span>Membership-Based Task Platform</span>
             <span>•</span>

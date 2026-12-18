@@ -18,3 +18,8 @@ Onno keu admin panel dekhbe na, ar Firestore rules o admin ke chhara onno kauke 
 
 ## Vercel
 Env variable `VITE_ADMIN_EMAILS` add kore Redeploy korun. `vercel.json` referral link (`/register?ref=...`) er jonno ache.
+
+## Branding (Admin Panel → 🎨 Branding)
+Logo, loading screen ar login/register portal Admin Panel theke customize kora jay.
+Data Firestore `settings/branding` e thake (login chhara-i public read), tai refresh dileo logo jay na.
+Rules e `settings/branding` er public read line ache, Rules abar Publish korte bhulben na.
