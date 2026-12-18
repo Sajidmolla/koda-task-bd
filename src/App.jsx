@@ -531,6 +531,15 @@ export default function App() {
     return () => unsub();
   }, [fbUser?.uid, isAdmin, ownUser?.referralCode]);
 
+  // Admin er set kora logo ta save rakhi, jate login screen e o dekhay
+  useEffect(() => {
+    try {
+      if (gateways.siteLogo) localStorage.setItem('koda_logo', gateways.siteLogo);
+    } catch (e) {
+      /* ignore */
+    }
+  }, [gateways.siteLogo]);
+
   // Admin login korle by default Admin Panel e jabe
   useEffect(() => {
     if (isAdmin) setRoleState('admin');
