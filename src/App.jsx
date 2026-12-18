@@ -19,7 +19,6 @@ import {
   getFirestore,
   doc,
   setDoc,
-  updateDoc,
   deleteDoc,
   collection,
   onSnapshot,
@@ -208,6 +207,7 @@ export default function App() {
   const [branding, setBranding] = useState(() => loadCachedBranding());
   const [brandingReady, setBrandingReady] = useState(false);
   const [minDone, setMinDone] = useState(false);
+
   const siteLogo = branding.logo || '';
   const isAdmin = Boolean(
     fbUser?.email && ADMIN_EMAILS.includes(fbUser.email.toLowerCase())
@@ -290,6 +290,13 @@ export default function App() {
   const [newPkgTasks, setNewPkgTasks] = useState('');
   const [newPkgPotential, setNewPkgPotential] = useState('');
 
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newTaskCategory, setNewTaskCategory] = useState('');
+  const [newTaskDesc, setNewTaskDesc] = useState('');
+  const [newTaskReward, setNewTaskReward] = useState('');
+  const [newTaskTimer, setNewTaskTimer] = useState('8');
+  const [newTaskLink, setNewTaskLink] = useState('');
+
   const userData = users.find((u) => u.id === currentUserId) || {};
   const [profileName, setProfileName] = useState(userData?.name || '');
 
@@ -298,6 +305,18 @@ export default function App() {
       setProfileName(userData.name);
     }
   }, [userData?.name]);
+
+  // Dynamic favicon sync
+  useEffect(() => {
+    const iconHref = branding.favicon || branding.logo || '/logo.svg';
+    const link = document.querySelector("link[rel~='icon']");
+    if (link) {
+      link.href = iconHref;
+    }
+    if (branding.brandName) {
+      document.title = branding.brandName;
+    }
+  }, [branding.favicon, branding.logo, branding.brandName]);
 
   const t = {
     en: {
@@ -349,14 +368,25 @@ export default function App() {
     if (!fbUser) return;
     let cancelled = false;
     (async () => {
-      const ref = doc(db, 'artifacts', appId, 'public', 'data', 'users', fbUser.uid);
+      const ref = doc(
+        db,
+        'artifacts',
+        appId,
+        'public',
+        'data',
+        'users',
+        fbUser.uid
+      );
       try {
         const snap = await getDoc(ref);
         if (snap.exists() || cancelled) return;
         const p = pendingProfileRef.current || {};
         const name =
-          p.name || fbUser.displayName || (fbUser.email || 'User').split('@')[0];
-        const base = name.split(' ')[0].replace(/[^A-Za-z0-9]/g, '') || 'User';
+          p.name ||
+          fbUser.displayName ||
+          (fbUser.email || 'User').split('@')[0];
+        const base =
+          name.split(' ')[0].replace(/[^A-Za-z0-9]/g, '') || 'User';
         await setDoc(ref, {
           id: fbUser.uid,
           uid: fbUser.uid,
@@ -428,7 +458,9 @@ export default function App() {
         onSnapshot(
           baseCol('withdrawals'),
           (snap) =>
-            setAllWithdrawals(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+            setAllWithdrawals(
+              snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+            ),
           onErr('withdrawals')
         )
       );
@@ -455,7 +487,9 @@ export default function App() {
         onSnapshot(
           query(baseCol('withdrawals'), where('uid', '==', fbUser.uid)),
           (snap) =>
-            setAllWithdrawals(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+            setAllWithdrawals(
+              snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+            ),
           onErr('withdrawals')
         )
       );
@@ -530,7 +564,15 @@ export default function App() {
   }, [fbUser?.uid, isAdmin, ownUser?.referralCode]);
 
   useEffect(() => {
-    const ref = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'branding');
+    const ref = doc(
+      db,
+      'artifacts',
+      appId,
+      'public',
+      'data',
+      'settings',
+      'branding'
+    );
     const safety = setTimeout(() => setBrandingReady(true), 3000);
     const unsub = onSnapshot(
       ref,
@@ -539,6 +581,9 @@ export default function App() {
           const merged = mergeBranding(snap.data());
           setBranding(merged);
           cacheBranding(merged);
+          if (merged.gateways) {
+            setGateways((prev) => ({ ...prev, ...merged.gateways }));
+          }
         }
         setBrandingReady(true);
       },
@@ -554,23 +599,75 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const ms = branding.loading.enabled ? (branding.loading.minSeconds || 0) * 1000 : 0;
+    const ms = branding.loading.enabled
+      ? (branding.loading.minSeconds || 0) * 1000
+      : 0;
     const timer = setTimeout(() => setMinDone(true), ms);
     return () => clearTimeout(timer);
   }, []);
 
+  const syncDoc = (colName, id, data) => {
+    if (!fbUser) return;
+    setDoc(
+      doc(db, 'artifacts', appId, 'public', 'data', colName, String(id)),
+      data,
+      { merge: true }
+    ).catch((err) => console.error(`Sync ${colName} error:`, err));
+  };
+
+  const removeDoc = (colName, id) => {
+    if (!fbUser) return;
+    deleteDoc(
+      doc(db, 'artifacts', appId, 'public', 'data', colName, String(id))
+    ).catch((err) => console.error(`Delete ${colName} error:`, err));
+  };
+
+  const notify = (msg, type = 'info') => {
+    setToast({ msg, type });
+    setTimeout(() => {
+      setToast((prev) => (prev && prev.msg === msg ? null : prev));
+    }, 3200);
+  };
+
   const saveBranding = async (data) => {
     try {
-      const clean = JSON.parse(JSON.stringify(data));
+      const merged = mergeBranding({ ...data, updatedAtMs: Date.now() });
+      const clean = JSON.parse(JSON.stringify(merged));
       if (JSON.stringify(clean).length > 900000) {
-        notify('Branding data onek boro (logo chhoto korun).', 'error');
+        notify('Branding data onek boro (logo/favicon chhoto korun).', 'error');
         return;
       }
       await setDoc(
-        doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'branding'),
+        doc(
+          db,
+          'artifacts',
+          appId,
+          'public',
+          'data',
+          'settings',
+          'branding'
+        ),
         clean
       );
-      notify('Branding save hoyeche! Shob user er site e live.', 'success');
+      if (clean.gateways) {
+        setGateways((prev) => ({ ...prev, ...clean.gateways }));
+        await setDoc(
+          doc(
+            db,
+            'artifacts',
+            appId,
+            'public',
+            'data',
+            'settings',
+            'gateways'
+          ),
+          clean.gateways,
+          { merge: true }
+        ).catch(() => {});
+      }
+      setBranding(clean);
+      cacheBranding(clean);
+      notify('Branding & Gateways save hoyeche!', 'success');
     } catch (err) {
       console.error(err);
       notify('Save hoyni: ' + (err?.code || err?.message), 'error');
@@ -581,8 +678,16 @@ export default function App() {
     if (!isAdmin || !brandingReady || branding.logo || !gateways.siteLogo) return;
     if (gateways.siteLogo.length > 600000) return;
     setDoc(
-      doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'branding'),
-      { ...branding, logo: gateways.siteLogo }
+      doc(
+        db,
+        'artifacts',
+        appId,
+        'public',
+        'data',
+        'settings',
+        'branding'
+      ),
+      { ...branding, logo: gateways.siteLogo, updatedAtMs: Date.now() }
     ).catch(() => {});
   }, [isAdmin, brandingReady, gateways.siteLogo]);
 
@@ -606,34 +711,11 @@ export default function App() {
     setActiveTab('dashboard');
   };
 
-  const syncDoc = (colName, id, data) => {
-    if (!fbUser) return;
-    setDoc(
-      doc(db, 'artifacts', appId, 'public', 'data', colName, String(id)),
-      data,
-      { merge: true }
-    ).catch((err) => console.error(`Sync ${colName} error:`, err));
-  };
-
-  const removeDoc = (colName, id) => {
-    if (!fbUser) return;
-    deleteDoc(
-      doc(db, 'artifacts', appId, 'public', 'data', colName, String(id))
-    ).catch((err) => console.error(`Delete ${colName} error:`, err));
-  };
-
   const updateCurrentUser = (patch) => {
     setUsers((prev) =>
       prev.map((u) => (u.id === currentUserId ? { ...u, ...patch } : u))
     );
     syncDoc('users', currentUserId, patch);
-  };
-
-  const notify = (msg, type = 'info') => {
-    setToast({ msg, type });
-    setTimeout(() => {
-      setToast((prev) => (prev && prev.msg === msg ? null : prev));
-    }, 3200);
   };
 
   const copyToClipboard = (text) => {
@@ -789,8 +871,12 @@ export default function App() {
   }, [runningTaskId, runningTimeLeft]);
 
   const activePkg = packages.find((p) => p.name === userData?.package) || null;
-  const maxDailyTasks = activePkg ? Number(activePkg.dailyTasks || 5) : tasks.length;
-  const completedTodayCount = tasks.filter((task) => isTaskLocked(task.id)).length;
+  const maxDailyTasks = activePkg
+    ? Number(activePkg.dailyTasks || 5)
+    : tasks.length;
+  const completedTodayCount = tasks.filter((task) =>
+    isTaskLocked(task.id)
+  ).length;
   const progressPercent =
     maxDailyTasks > 0
       ? Math.min(100, Math.round((completedTodayCount / maxDailyTasks) * 100))
@@ -846,7 +932,9 @@ export default function App() {
     const taskCap = pkg ? Number(pkg.dailyTasks || 5) : tasks.length;
     const earningCap = pkg ? Number(pkg.dailyPotential || 100) : Infinity;
 
-    const currentCompleted = tasks.filter((tItem) => isTaskLocked(tItem.id)).length;
+    const currentCompleted = tasks.filter((tItem) =>
+      isTaskLocked(tItem.id)
+    ).length;
     if (currentCompleted >= taskCap) {
       notify(
         `Daily task limit reached for ${userData?.package} (${taskCap} tasks).`,
@@ -856,7 +944,8 @@ export default function App() {
     }
 
     const currentEarnedToday = tasks.reduce(
-      (sum, tItem) => (isTaskLocked(tItem.id) ? sum + Number(tItem.reward || 0) : sum),
+      (sum, tItem) =>
+        isTaskLocked(tItem.id) ? sum + Number(tItem.reward || 0) : sum,
       0
     );
     const remainingCap = Math.max(0, earningCap - currentEarnedToday);
@@ -882,6 +971,10 @@ export default function App() {
     });
     setClaimedModalTask({ task, creditedAmount });
     triggerConfetti();
+    notify(
+      `+৳${creditedAmount.toFixed(2)} credited to your Earnings Wallet!`,
+      'success'
+    );
   };
 
   const handleDepositSubmit = (e) => {
@@ -889,7 +982,10 @@ export default function App() {
     if (!depositAmount || !depositTrxId || !senderPhone) return;
     if (!depositScreenshot) {
       setDepositScreenshotError(true);
-      notify('Please upload a Payment Screenshot Proof before submitting!', 'error');
+      notify(
+        'Please upload a Payment Screenshot Proof before submitting!',
+        'error'
+      );
       return;
     }
     setDepositScreenshotError(false);
@@ -926,23 +1022,38 @@ export default function App() {
     setDepositScreenshot(null);
     setDepositScreenshotName('');
     setDepositScreenshotError(false);
-    notify('Deposit reference submitted! Approve it in Admin Panel → Finance.', 'success');
+    notify(
+      'Deposit reference submitted! Approve it in Admin Panel → Finance.',
+      'success'
+    );
   };
 
-  const handleDepositFileChange = (e) => {
+  const handleDepositFileChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setDepositScreenshotName(file.name);
     setDepositScreenshotError(false);
-    const reader = new FileReader();
-    reader.onload = () => setDepositScreenshot(reader.result);
-    reader.readAsDataURL(file);
+    try {
+      const compressed = await compressImageFile(file, 900);
+      if (compressed.length > 750000) {
+        notify('Screenshot size boro. Chhoto image din.', 'error');
+        return;
+      }
+      setDepositScreenshot(compressed);
+    } catch {
+      const reader = new FileReader();
+      reader.onload = () => setDepositScreenshot(reader.result);
+      reader.readAsDataURL(file);
+    }
   };
 
   const handleWithdrawSubmit = (e) => {
     e.preventDefault();
     if (!userData?.package) {
-      notify('You must activate a membership package to withdraw funds!', 'error');
+      notify(
+        'You must activate a membership package to withdraw funds!',
+        'error'
+      );
       setActiveTab('membership');
       return;
     }
@@ -986,7 +1097,10 @@ export default function App() {
     });
     setWithdrawAmount('');
     setWithdrawAccount('');
-    notify('Withdrawal request submitted! Approve it in Admin Panel → Finance.', 'success');
+    notify(
+      'Withdrawal request submitted! Approve it in Admin Panel → Finance.',
+      'success'
+    );
   };
 
   const handleBuyPackage = (pkg) => {
@@ -1042,15 +1156,23 @@ export default function App() {
 
   const myReferralCodeDisplay = userData?.referralCode || 'User-1234';
   const myInvitedUsers = users.filter(
-    (u) => u.referredBy?.toLowerCase() === myReferralCodeDisplay.toLowerCase()
+    (u) =>
+      u.referredBy?.toLowerCase() === myReferralCodeDisplay.toLowerCase()
   );
   const myReferralCount = myInvitedUsers.length;
-  const myActiveReferralCount = myInvitedUsers.filter((u) => Boolean(u.package)).length;
-  const myInactiveReferralCount = Math.max(0, myReferralCount - myActiveReferralCount);
+  const myActiveReferralCount = myInvitedUsers.filter((u) =>
+    Boolean(u.package)
+  ).length;
+  const myInactiveReferralCount = Math.max(
+    0,
+    myReferralCount - myActiveReferralCount
+  );
   const directInviteLink = `https://koda-task-bd.vercel.app/register?ref=${myReferralCodeDisplay}`;
 
-  const activeTaskModal = tasks.find((tItem) => tItem.id === activeTaskModalId) || null;
-  const activeTaskIsRunning = activeTaskModal && runningTaskId === activeTaskModal.id;
+  const activeTaskModal =
+    tasks.find((tItem) => tItem.id === activeTaskModalId) || null;
+  const activeTaskIsRunning =
+    activeTaskModal && runningTaskId === activeTaskModal.id;
   const activeTaskIsDone = activeTaskModal && isTaskLocked(activeTaskModal.id);
 
   const tabs = [
@@ -1065,6 +1187,27 @@ export default function App() {
 
   const renderDailyVerificationTasks = () => (
     <div className="space-y-4">
+      {branding.ads?.enabled && (
+        <div className="bg-gradient-to-r from-amber-950/50 via-[#0d1526] to-emerald-950/40 border border-amber-500/40 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg">
+          <div className="space-y-0.5">
+            <span className="inline-flex px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold uppercase">
+              {branding.ads.badge || 'Notice'}
+            </span>
+            <h3 className="text-sm font-extrabold text-white">
+              {branding.ads.title}
+            </h3>
+            <p className="text-xs text-slate-300">{branding.ads.subtitle}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab(branding.ads.ctaTab || 'membership')}
+            className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold whitespace-nowrap"
+          >
+            {branding.ads.ctaText || 'Explore'}
+          </button>
+        </div>
+      )}
+
       <div className="bg-[#0d1526] border border-slate-800/80 rounded-2xl p-5 md:p-6 shadow-xl">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
           <div>
@@ -1072,11 +1215,14 @@ export default function App() {
               Daily Verification Tasks
             </h2>
             <p className="text-xs text-slate-400 mt-1">
-              Start any task to run the countdown timer, visit the task link if needed, and claim instant Main Wallet rewards.
+              Start any task to run the countdown timer, visit the task link if
+              needed, and claim instant Main Wallet rewards.
             </p>
           </div>
-          <div className="px-4 py-1.5 rounded-full bg-amber-950/60 border border-amber-500/40 text-amber-300 text-xs font-bold whitespace-nowrap">
-            Today: {completedTodayCount} / {maxDailyTasks} Completed
+          <div className="flex items-center gap-2">
+            <div className="px-4 py-1.5 rounded-full bg-amber-950/60 border border-amber-500/40 text-amber-300 text-xs font-bold whitespace-nowrap">
+              Today: {completedTodayCount} / {maxDailyTasks} Completed
+            </div>
           </div>
         </div>
         <div className="w-full h-1.5 bg-slate-900/90 rounded-full overflow-hidden">
@@ -1109,7 +1255,8 @@ export default function App() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-400 line-clamp-2">
-                  {task.desc || 'Complete the verification timer and claim your reward.'}
+                  {task.desc ||
+                    'Complete the verification timer and claim your reward.'}
                 </p>
                 <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
                   <span className="font-bold text-emerald-400 font-mono">
@@ -1192,7 +1339,9 @@ export default function App() {
     return (
       <div className="min-h-screen bg-[#070d18] text-slate-300 flex items-center justify-center px-4">
         <div className="max-w-md w-full text-center space-y-4">
-          <p className="text-red-300 text-sm font-semibold">ডেটা লোড হচ্ছে না</p>
+          <p className="text-red-300 text-sm font-semibold">
+            ডেটা লোড হচ্ছে না
+          </p>
           <p className="text-xs text-red-200/80 bg-red-950/50 border border-red-500/30 rounded-lg p-3 break-words">
             {syncError}
           </p>
@@ -1232,9 +1381,11 @@ export default function App() {
       <div>
         {!firebaseReady && (
           <div className="bg-red-950/90 border-b border-red-500/50 text-red-200 text-xs text-center px-4 py-2.5">
-            ⚠ Firebase config set kora nai.
+            ⚠ Firebase config set kora nai. Vercel → Settings → Environment
+            Variables e VITE_FIREBASE_* value gula boshiye Redeploy korun.
           </div>
         )}
+
         <header className="bg-[#0d1526]/95 backdrop-blur border-b border-slate-800/80 sticky top-0 z-40">
           <div className="max-w-7xl mx-auto px-3 md:px-6 py-3 flex flex-col md:flex-row justify-between items-center gap-3">
             <div className="flex items-center justify-between w-full md:w-auto gap-4">
@@ -1248,7 +1399,9 @@ export default function App() {
                   <h1 className="text-lg md:text-xl font-extrabold text-blue-400 tracking-wide leading-tight">
                     {branding.brandName || t[lang].brand}
                   </h1>
-                  <p className="text-[10px] text-slate-400">{t[lang].subBrand}</p>
+                  <p className="text-[10px] text-slate-400">
+                    {branding.tagline || t[lang].subBrand}
+                  </p>
                 </div>
               </div>
               <div className="flex items-center gap-2 md:hidden">
@@ -1257,6 +1410,15 @@ export default function App() {
                   className="px-2.5 py-1 bg-slate-800 text-xs rounded font-semibold border border-slate-700"
                 >
                   {lang === 'en' ? 'বাংলা' : 'EN'}
+                </button>
+                <button
+                  onClick={() => {
+                    setRole('user');
+                    setActiveTab('profile');
+                  }}
+                  className="p-1.5 bg-slate-800 rounded-full border border-slate-700 text-xs"
+                >
+                  👤
                 </button>
                 <button
                   onClick={handleLogout}
@@ -1290,7 +1452,9 @@ export default function App() {
               })}
               {isAdmin && (
                 <button
-                  onClick={() => setRole(role === 'user' ? 'admin' : 'user')}
+                  onClick={() =>
+                    setRole(role === 'user' ? 'admin' : 'user')
+                  }
                   className={`px-3 py-1.5 md:py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
                     role === 'admin'
                       ? 'bg-indigo-600 text-white border border-indigo-400/50'
@@ -1308,6 +1472,18 @@ export default function App() {
                 className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs rounded-lg font-semibold border border-slate-700"
               >
                 {lang === 'en' ? 'বাংলা' : 'EN'}
+              </button>
+              <button
+                onClick={() => {
+                  setRole('user');
+                  setActiveTab('profile');
+                }}
+                className="flex items-center gap-2 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-full border border-slate-700 transition"
+              >
+                <span>👤</span>
+                <span className="text-xs text-slate-200 font-medium truncate max-w-[100px]">
+                  {role === 'admin' ? 'Admin' : userData?.name}
+                </span>
               </button>
               <button
                 onClick={handleLogout}
@@ -1329,8 +1505,13 @@ export default function App() {
               <div className="flex flex-wrap items-center gap-2 bg-[#0d1526] border border-slate-800 p-2 rounded-xl">
                 {[
                   { id: 'overview', label: '📊 Overview' },
-                  { id: 'finance', label: '💳 Finance', badge: totalPendingFinance },
+                  {
+                    id: 'finance',
+                    label: '💳 Finance',
+                    badge: totalPendingFinance
+                  },
                   { id: 'packages', label: '📦 Packages & Limits' },
+                  { id: 'tasks', label: '✨ Tasks' },
                   { id: 'users', label: '👤 Users' },
                   { id: 'gateways', label: '⚙️ Gateways' },
                   { id: 'branding', label: '🎨 Branding' }
@@ -1354,11 +1535,919 @@ export default function App() {
                 ))}
               </div>
 
+              {adminSubTab === 'overview' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl shadow-xl">
+                    <p className="text-xs text-slate-400">
+                      Total Registered Users
+                    </p>
+                    <h3 className="text-3xl font-extrabold text-blue-400 mt-2">
+                      {users.length}
+                    </h3>
+                  </div>
+                  <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl shadow-xl">
+                    <p className="text-xs text-slate-400">
+                      Pending Deposit Requests
+                    </p>
+                    <h3 className="text-3xl font-extrabold text-amber-400 mt-2">
+                      {pendingDepositsCount}
+                    </h3>
+                  </div>
+                  <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl shadow-xl">
+                    <p className="text-xs text-slate-400">
+                      Pending Withdrawal Requests
+                    </p>
+                    <h3 className="text-3xl font-extrabold text-emerald-400 mt-2">
+                      {pendingWithdrawalsCount}
+                    </h3>
+                  </div>
+                  <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl shadow-xl">
+                    <p className="text-xs text-slate-400">Active Tasks</p>
+                    <h3 className="text-3xl font-extrabold text-indigo-400 mt-2">
+                      {tasks.length} Tasks
+                    </h3>
+                  </div>
+                </div>
+              )}
+
+              {adminSubTab === 'finance' && (
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-center gap-2 bg-[#0d1526] border border-slate-800 p-2 rounded-xl w-fit">
+                    <button
+                      onClick={() => setFinanceSubTab('deposits')}
+                      className={`px-4 py-2 rounded-lg text-xs font-bold transition ${
+                        financeSubTab === 'deposits'
+                          ? 'bg-emerald-600 text-white shadow'
+                          : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                      }`}
+                    >
+                      💰 Deposit Verification &amp; Audits
+                      {pendingDepositsCount > 0 && (
+                        <span className="ml-2 px-1.5 py-0.5 bg-amber-400 text-slate-950 text-[10px] rounded-full font-extrabold">
+                          {pendingDepositsCount}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      onClick={() => setFinanceSubTab('withdrawals')}
+                      className={`px-4 py-2 rounded-lg text-xs font-bold transition ${
+                        financeSubTab === 'withdrawals'
+                          ? 'bg-sky-600 text-white shadow'
+                          : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                      }`}
+                    >
+                      ↗ Withdrawal Audit &amp; Payouts
+                      {pendingWithdrawalsCount > 0 && (
+                        <span className="ml-2 px-1.5 py-0.5 bg-amber-400 text-slate-950 text-[10px] rounded-full font-extrabold">
+                          {pendingWithdrawalsCount}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+
+                  {financeSubTab === 'deposits' ? (
+                    <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl shadow-xl space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-lg font-semibold text-white">
+                          Deposit Verification &amp; Audits
+                        </h3>
+                        <span className="text-[11px] font-semibold text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-2.5 py-1 rounded-full">
+                          Latest First • Total: {sortedDeposits.length}
+                        </span>
+                      </div>
+                      <div className="space-y-3">
+                        {sortedDeposits.length === 0 ? (
+                          <p className="text-xs text-slate-400">
+                            No deposit requests.
+                          </p>
+                        ) : (
+                          sortedDeposits.map((dep, idx) => {
+                            const isFinal =
+                              dep.status === 'Approved' ||
+                              dep.status === 'Rejected';
+                            return (
+                              <div
+                                key={dep.id}
+                                className="flex flex-col lg:flex-row justify-between items-start lg:items-center bg-slate-950 p-4 rounded-xl border border-slate-800 gap-3"
+                              >
+                                <div className="space-y-1">
+                                  <p className="text-sm font-semibold text-slate-100 flex flex-wrap items-center gap-2">
+                                    <span className="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-amber-400 text-[11px] font-mono font-bold">
+                                      #{sortedDeposits.length - idx}
+                                    </span>
+                                    <span>
+                                      {dep.email} — ৳{dep.amount} ({dep.method})
+                                    </span>
+                                    <span className="text-xs font-normal text-slate-400">
+                                      [{dep.targetTier}]
+                                    </span>
+                                  </p>
+                                  <p className="text-xs text-slate-400">
+                                    TrxID:{' '}
+                                    <span className="text-blue-400 font-mono">
+                                      {dep.trxId}
+                                    </span>{' '}
+                                    | Phone:{' '}
+                                    <span className="text-emerald-400 font-mono">
+                                      {dep.senderPhone}
+                                    </span>{' '}
+                                    | Status:{' '}
+                                    <span
+                                      className={`font-bold ${
+                                        dep.status === 'Approved'
+                                          ? 'text-emerald-400'
+                                          : dep.status === 'Rejected'
+                                          ? 'text-red-400'
+                                          : dep.status === 'Processing'
+                                          ? 'text-sky-400'
+                                          : 'text-amber-400'
+                                      }`}
+                                    >
+                                      {dep.status}
+                                    </span>
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 font-mono">
+                                    🕒 {dep.createdAt || '—'}
+                                  </p>
+                                  {dep.screenshotData && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPreviewScreenshot({
+                                          url: dep.screenshotData,
+                                          title: `${dep.email} — ৳${dep.amount} (${dep.trxId})`
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-950/70 hover:bg-sky-900/70 border border-sky-500/40 text-sky-300 text-[11px] font-semibold transition"
+                                    >
+                                      🖼️ View Full Proof (
+                                      {dep.screenshotName || 'Screenshot'})
+                                    </button>
+                                  )}
+                                </div>
+
+                                {isFinal ? (
+                                  <span
+                                    className={`px-3.5 py-1.5 rounded-lg border text-xs font-bold whitespace-nowrap ${
+                                      dep.status === 'Approved'
+                                        ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-400'
+                                        : 'bg-red-950/60 border-red-500/40 text-red-400'
+                                    }`}
+                                  >
+                                    {dep.status === 'Approved'
+                                      ? '✓ Approved'
+                                      : '✕ Rejected'}
+                                  </span>
+                                ) : (
+                                  <div className="flex flex-wrap gap-2">
+                                    <button
+                                      onClick={() => {
+                                        const patch = {
+                                          status: 'Approved',
+                                          adminNote: 'Verified & credited'
+                                        };
+                                        setAllDeposits((prev) =>
+                                          prev.map((d) =>
+                                            d.id === dep.id
+                                              ? { ...d, ...patch }
+                                              : d
+                                          )
+                                        );
+                                        syncDoc('deposits', dep.id, patch);
+                                        const targetUser = users.find(
+                                          (u) => u.id === dep.uid
+                                        );
+                                        const nextDepBal =
+                                          Number(targetUser?.depositWallet || 0) +
+                                          Number(dep.amount || 0);
+                                        setUsers((prev) =>
+                                          prev.map((u) =>
+                                            u.id === dep.uid
+                                              ? { ...u, depositWallet: nextDepBal }
+                                              : u
+                                          )
+                                        );
+                                        syncDoc('users', dep.uid, {
+                                          depositWallet: nextDepBal
+                                        });
+                                        notify(
+                                          'Deposit approved & synced!',
+                                          'success'
+                                        );
+                                      }}
+                                      className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-xs font-bold rounded-lg text-white"
+                                    >
+                                      Approve
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        const patch = {
+                                          status: 'Processing',
+                                          adminNote: 'Under verification'
+                                        };
+                                        setAllDeposits((prev) =>
+                                          prev.map((d) =>
+                                            d.id === dep.id
+                                              ? { ...d, ...patch }
+                                              : d
+                                          )
+                                        );
+                                        syncDoc('deposits', dep.id, patch);
+                                        notify(
+                                          'Deposit marked as Processing.',
+                                          'info'
+                                        );
+                                      }}
+                                      className="px-3.5 py-2 bg-sky-600 hover:bg-sky-500 text-xs font-bold rounded-lg text-white"
+                                    >
+                                      Processing
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        const patch = {
+                                          status: 'Rejected',
+                                          adminNote: 'Rejected by admin'
+                                        };
+                                        setAllDeposits((prev) =>
+                                          prev.map((d) =>
+                                            d.id === dep.id
+                                              ? { ...d, ...patch }
+                                              : d
+                                          )
+                                        );
+                                        syncDoc('deposits', dep.id, patch);
+                                        notify(
+                                          'Deposit rejected & synced!',
+                                          'error'
+                                        );
+                                      }}
+                                      className="px-3.5 py-2 bg-red-600 hover:bg-red-500 text-xs font-bold rounded-lg text-white"
+                                    >
+                                      Reject
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bg-[#0d1526] border border-slate-800 p-5 rounded-2xl shadow-xl space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-lg font-semibold text-white">
+                          Withdrawal Audit &amp; Payouts
+                        </h3>
+                        <span className="text-[11px] font-semibold text-sky-400 bg-sky-950/60 border border-sky-500/30 px-2.5 py-1 rounded-full">
+                          Latest First • Total: {sortedWithdrawals.length}
+                        </span>
+                      </div>
+                      <div className="space-y-3">
+                        {sortedWithdrawals.length === 0 ? (
+                          <p className="text-xs text-slate-400">
+                            No withdrawal requests.
+                          </p>
+                        ) : (
+                          sortedWithdrawals.map((wit, idx) => {
+                            const isFinal =
+                              wit.status === 'Approved' ||
+                              wit.status === 'Rejected';
+                            return (
+                              <div
+                                key={wit.id}
+                                className="flex flex-col lg:flex-row justify-between items-start lg:items-center bg-slate-950 p-4 rounded-xl border border-slate-800 gap-3"
+                              >
+                                <div className="space-y-1">
+                                  <p className="text-sm font-semibold text-slate-100 flex flex-wrap items-center gap-2">
+                                    <span className="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 text-amber-400 text-[11px] font-mono font-bold">
+                                      #{sortedWithdrawals.length - idx}
+                                    </span>
+                                    <span>
+                                      {wit.email} — ৳{wit.amount} ({wit.method})
+                                    </span>
+                                  </p>
+                                  <p className="text-xs text-slate-400">
+                                    Account:{' '}
+                                    <span className="text-emerald-400 font-mono">
+                                      {wit.account}
+                                    </span>{' '}
+                                    | Status:{' '}
+                                    <span
+                                      className={`font-bold ${
+                                        wit.status === 'Approved'
+                                          ? 'text-emerald-400'
+                                          : wit.status === 'Rejected'
+                                          ? 'text-red-400'
+                                          : wit.status === 'Processing'
+                                          ? 'text-sky-400'
+                                          : 'text-amber-400'
+                                      }`}
+                                    >
+                                      {wit.status}
+                                    </span>
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 font-mono">
+                                    🕒 {wit.createdAt || '—'}
+                                  </p>
+                                </div>
+
+                                {isFinal ? (
+                                  <span
+                                    className={`px-3.5 py-1.5 rounded-lg border text-xs font-bold whitespace-nowrap ${
+                                      wit.status === 'Approved'
+                                        ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-400'
+                                        : 'bg-red-950/60 border-red-500/40 text-red-400'
+                                    }`}
+                                  >
+                                    {wit.status === 'Approved'
+                                      ? '✓ Approved'
+                                      : '✕ Rejected'}
+                                  </span>
+                                ) : (
+                                  <div className="flex flex-wrap gap-2">
+                                    <button
+                                      onClick={() => {
+                                        const patch = {
+                                          status: 'Approved',
+                                          payoutTrxId:
+                                            'PAY-' +
+                                            Math.random()
+                                              .toString(36)
+                                              .substring(2, 8)
+                                              .toUpperCase(),
+                                          adminNote: `Dispatched via ${wit.method}`
+                                        };
+                                        setAllWithdrawals((prev) =>
+                                          prev.map((w) =>
+                                            w.id === wit.id
+                                              ? { ...w, ...patch }
+                                              : w
+                                          )
+                                        );
+                                        syncDoc('withdrawals', wit.id, patch);
+                                        notify(
+                                          'Withdrawal approved & synced!',
+                                          'success'
+                                        );
+                                      }}
+                                      className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-xs font-bold rounded-lg text-white"
+                                    >
+                                      Approve
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        const patch = {
+                                          status: 'Processing',
+                                          adminNote: 'Payout in progress'
+                                        };
+                                        setAllWithdrawals((prev) =>
+                                          prev.map((w) =>
+                                            w.id === wit.id
+                                              ? { ...w, ...patch }
+                                              : w
+                                          )
+                                        );
+                                        syncDoc('withdrawals', wit.id, patch);
+                                        notify(
+                                          'Withdrawal marked as Processing.',
+                                          'info'
+                                        );
+                                      }}
+                                      className="px-3.5 py-2 bg-sky-600 hover:bg-sky-500 text-xs font-bold rounded-lg text-white"
+                                    >
+                                      Processing
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        const patch = {
+                                          status: 'Rejected',
+                                          adminNote: 'Rejected & refunded'
+                                        };
+                                        setAllWithdrawals((prev) =>
+                                          prev.map((w) =>
+                                            w.id === wit.id
+                                              ? { ...w, ...patch }
+                                              : w
+                                          )
+                                        );
+                                        syncDoc('withdrawals', wit.id, patch);
+                                        const targetUser = users.find(
+                                          (u) => u.id === wit.uid
+                                        );
+                                        const nextEarnBal =
+                                          Number(targetUser?.earningsWallet || 0) +
+                                          Number(wit.amount || 0);
+                                        setUsers((prev) =>
+                                          prev.map((u) =>
+                                            u.id === wit.uid
+                                              ? {
+                                                  ...u,
+                                                  earningsWallet: nextEarnBal
+                                                }
+                                              : u
+                                          )
+                                        );
+                                        syncDoc('users', wit.uid, {
+                                          earningsWallet: nextEarnBal
+                                        });
+                                        notify(
+                                          'Withdrawal rejected, refunded & synced!',
+                                          'error'
+                                        );
+                                      }}
+                                      className="px-3.5 py-2 bg-red-600 hover:bg-red-500 text-xs font-bold rounded-lg text-white"
+                                    >
+                                      Reject
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {adminSubTab === 'packages' && (
+                <div className="bg-[#0d1526] border border-slate-800 p-5 md:p-6 rounded-2xl shadow-xl space-y-6">
+                  <div>
+                    <h3 className="text-lg font-semibold text-white">
+                      Membership Daily Task &amp; Earning Limits
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Adjust daily task limits and max daily earning caps.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+                    <input
+                      type="text"
+                      placeholder="Package Name"
+                      value={newPkgName}
+                      onChange={(e) => setNewPkgName(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
+                    />
+                    <input
+                      type="number"
+                      placeholder="Price (৳)"
+                      value={newPkgPrice}
+                      onChange={(e) => setNewPkgPrice(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Validity"
+                      value={newPkgValidity}
+                      onChange={(e) => setNewPkgValidity(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
+                    />
+                    <input
+                      type="number"
+                      placeholder="Daily Task Limit"
+                      value={newPkgTasks}
+                      onChange={(e) => setNewPkgTasks(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
+                    />
+                    <input
+                      type="number"
+                      placeholder="Max Daily Earning (৳)"
+                      value={newPkgPotential}
+                      onChange={(e) => setNewPkgPotential(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
+                    />
+                    <button
+                      onClick={() => {
+                        if (!newPkgName || !newPkgPrice) return;
+                        const newPkg = {
+                          id: 'p' + Date.now(),
+                          name: newPkgName,
+                          price: Number(newPkgPrice),
+                          validity: newPkgValidity || '30 Days',
+                          dailyTasks: Number(newPkgTasks) || 5,
+                          dailyPotential: Number(newPkgPotential) || 100,
+                          desc: 'Custom membership plan.',
+                          features: [
+                            `${Number(newPkgTasks) || 5} Daily Tasks`,
+                            `৳${Number(newPkgPotential) || 100} Daily Cap`,
+                            `${newPkgValidity || '30 Days'} Validity`
+                          ]
+                        };
+                        setPackages((prev) => [...prev, newPkg]);
+                        syncDoc('packages', newPkg.id, newPkg);
+                        setNewPkgName('');
+                        setNewPkgPrice('');
+                        setNewPkgTasks('');
+                        setNewPkgPotential('');
+                        notify('Membership package added & synced!', 'success');
+                      }}
+                      className="bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold rounded-xl py-2.5"
+                    >
+                      + Add Plan
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-slate-800">
+                    {packages.map((pkg) => (
+                      <div
+                        key={pkg.id}
+                        className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-3"
+                      >
+                        <div className="flex justify-between items-center gap-2">
+                          <div>
+                            <h4 className="font-bold text-amber-400 text-sm">
+                              {pkg.name}
+                            </h4>
+                            <p className="text-[11px] text-slate-400">
+                              Price: ৳{pkg.price} • {pkg.validity}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPackages((prev) =>
+                                prev.filter((p) => p.id !== pkg.id)
+                              );
+                              removeDoc('packages', pkg.id);
+                              notify(`${pkg.name} deleted.`, 'info');
+                            }}
+                            className="px-2.5 py-1 bg-red-600/80 hover:bg-red-600 text-white text-[10px] font-bold rounded-lg"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-800/80">
+                          <div>
+                            <label className="text-[10px] text-slate-400 uppercase font-semibold">
+                              Daily Task Limit
+                            </label>
+                            <input
+                              type="number"
+                              value={pkg.dailyTasks}
+                              onChange={(e) => {
+                                const val = Number(e.target.value);
+                                setPackages((prev) =>
+                                  prev.map((p) =>
+                                    p.id === pkg.id
+                                      ? { ...p, dailyTasks: val }
+                                      : p
+                                  )
+                                );
+                                syncDoc('packages', pkg.id, { dailyTasks: val });
+                              }}
+                              className="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-white font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-400 uppercase font-semibold">
+                              Daily Cap (৳)
+                            </label>
+                            <input
+                              type="number"
+                              value={pkg.dailyPotential}
+                              onChange={(e) => {
+                                const val = Number(e.target.value);
+                                setPackages((prev) =>
+                                  prev.map((p) =>
+                                    p.id === pkg.id
+                                      ? { ...p, dailyPotential: val }
+                                      : p
+                                  )
+                                );
+                                syncDoc('packages', pkg.id, {
+                                  dailyPotential: val
+                                });
+                              }}
+                              className="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-emerald-400 font-mono"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {adminSubTab === 'tasks' && (
+                <div className="bg-[#0d1526] border border-slate-800 p-5 md:p-6 rounded-2xl shadow-xl space-y-5">
+                  <div>
+                    <h3 className="text-lg font-semibold text-white">
+                      Tasks Management
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Add, inspect, or remove daily verification tasks.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+                    <input
+                      type="text"
+                      placeholder="Task Title"
+                      value={newTaskTitle}
+                      onChange={(e) => setNewTaskTitle(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Category"
+                      value={newTaskCategory}
+                      onChange={(e) => setNewTaskCategory(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
+                    />
+                    <input
+                      type="number"
+                      placeholder="Reward (৳)"
+                      value={newTaskReward}
+                      onChange={(e) => setNewTaskReward(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
+                    />
+                    <input
+                      type="number"
+                      placeholder="Timer (sec)"
+                      value={newTaskTimer}
+                      onChange={(e) => setNewTaskTimer(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder="https://..."
+                      value={newTaskLink}
+                      onChange={(e) => setNewTaskLink(e.target.value)}
+                      className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!newTaskTitle || !newTaskReward) return;
+                        const item = {
+                          id: 't' + Date.now(),
+                          title: newTaskTitle,
+                          category: newTaskCategory || 'Verification',
+                          desc:
+                            newTaskDesc ||
+                            'Complete verification timer and claim reward.',
+                          reward: Number(newTaskReward),
+                          timerSec: Number(newTaskTimer) || 8,
+                          link: newTaskLink || 'https://example.com',
+                          linkLabel: 'Open Task Link'
+                        };
+                        setTasks((prev) => [...prev, item]);
+                        syncDoc('tasks', item.id, item);
+                        setNewTaskTitle('');
+                        setNewTaskCategory('');
+                        setNewTaskDesc('');
+                        setNewTaskReward('');
+                        setNewTaskLink('');
+                        notify('Task added & synced!', 'success');
+                      }}
+                      className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl py-2.5"
+                    >
+                      + Add Task
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {tasks.map((item) => (
+                      <div
+                        key={item.id}
+                        className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 flex items-center justify-between gap-3"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-white">
+                            {item.title}
+                          </p>
+                          <p className="text-xs text-slate-400">
+                            {item.category} • ৳{item.reward} • {item.timerSec}s •{' '}
+                            {item.link}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTasks((prev) =>
+                              prev.filter((x) => x.id !== item.id)
+                            );
+                            removeDoc('tasks', item.id);
+                            notify('Task removed.', 'info');
+                          }}
+                          className="px-3 py-1.5 bg-red-600/80 hover:bg-red-600 text-white text-xs font-bold rounded-lg"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {adminSubTab === 'users' && (
+                <div className="bg-[#0d1526] border border-slate-800 p-5 md:p-6 rounded-2xl shadow-xl space-y-5">
+                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                    <div>
+                      <h3 className="text-lg font-semibold text-white">
+                        User Management &amp; Controls
+                      </h3>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Search name, email, phone, code..."
+                      value={userSearchQuery}
+                      onChange={(e) => setUserSearchQuery(e.target.value)}
+                      className="w-full sm:w-64 bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white"
+                    />
+                  </div>
+
+                  <div className="space-y-4">
+                    {filteredUsers.map((usr) => {
+                      const isBanned = usr.status === 'Banned';
+                      const draftReason =
+                        banReasonDrafts[usr.id] !== undefined
+                          ? banReasonDrafts[usr.id]
+                          : usr.banReason || '';
+                      return (
+                        <div
+                          key={usr.id}
+                          className={`bg-slate-950 p-4 rounded-xl border space-y-4 ${
+                            isBanned
+                              ? 'border-red-500/40'
+                              : 'border-slate-800'
+                          }`}
+                        >
+                          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h4 className="font-bold text-white text-sm">
+                                  {usr.name}
+                                </h4>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                    isBanned
+                                      ? 'bg-red-950/70 border-red-500/40 text-red-300'
+                                      : 'bg-emerald-950/70 border-emerald-500/40 text-emerald-300'
+                                  }`}
+                                >
+                                  {usr.status || 'Active'}
+                                </span>
+                              </div>
+                              <p className="text-xs text-slate-400 font-mono">
+                                {usr.email} • {usr.phone}
+                              </p>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextStatus = isBanned
+                                    ? 'Active'
+                                    : 'Banned';
+                                  const finalReason =
+                                    nextStatus === 'Banned'
+                                      ? draftReason.trim() ||
+                                        'Violation of platform terms & policy.'
+                                      : '';
+                                  setUsers((prev) =>
+                                    prev.map((u) =>
+                                      u.id === usr.id
+                                        ? {
+                                            ...u,
+                                            status: nextStatus,
+                                            banReason: finalReason
+                                          }
+                                        : u
+                                    )
+                                  );
+                                  syncDoc('users', usr.id, {
+                                    status: nextStatus,
+                                    banReason: finalReason
+                                  });
+                                  notify(
+                                    nextStatus === 'Banned'
+                                      ? `${usr.name} banned.`
+                                      : `${usr.name} unbanned!`,
+                                    nextStatus === 'Banned'
+                                      ? 'error'
+                                      : 'success'
+                                  );
+                                }}
+                                className={`px-3.5 py-2 text-xs font-bold rounded-lg text-white ${
+                                  isBanned
+                                    ? 'bg-emerald-600 hover:bg-emerald-500'
+                                    : 'bg-amber-600 hover:bg-amber-500'
+                                }`}
+                              >
+                                {isBanned ? '✓ Unban User' : '🚫 Ban User'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (usr.id === currentUserId) {
+                                    notify(
+                                      'Cannot delete current user.',
+                                      'error'
+                                    );
+                                    return;
+                                  }
+                                  setUsers((prev) =>
+                                    prev.filter((u) => u.id !== usr.id)
+                                  );
+                                  removeDoc('users', usr.id);
+                                  notify(`${usr.name} deleted.`, 'info');
+                                }}
+                                className="px-3.5 py-2 bg-red-600/80 hover:bg-red-600 text-xs font-bold rounded-lg text-white"
+                              >
+                                🗑 Delete
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-2 border-t border-slate-800">
+                            <div>
+                              <label className="text-[10px] text-slate-400 uppercase font-semibold">
+                                Deposit Wallet (৳)
+                              </label>
+                              <input
+                                type="number"
+                                value={usr.depositWallet}
+                                onChange={(e) =>
+                                  setUsers((prev) =>
+                                    prev.map((u) =>
+                                      u.id === usr.id
+                                        ? {
+                                            ...u,
+                                            depositWallet: Number(
+                                              e.target.value
+                                            )
+                                          }
+                                        : u
+                                    )
+                                  )
+                                }
+                                className="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-blue-400 font-mono"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] text-slate-400 uppercase font-semibold">
+                                Earnings Wallet (৳)
+                              </label>
+                              <input
+                                type="number"
+                                value={usr.earningsWallet}
+                                onChange={(e) =>
+                                  setUsers((prev) =>
+                                    prev.map((u) =>
+                                      u.id === usr.id
+                                        ? {
+                                            ...u,
+                                            earningsWallet: Number(
+                                              e.target.value
+                                            )
+                                          }
+                                        : u
+                                    )
+                                  )
+                                }
+                                className="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-emerald-400 font-mono"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                syncDoc('users', usr.id, {
+                                  depositWallet: Number(usr.depositWallet || 0),
+                                  earningsWallet: Number(
+                                    usr.earningsWallet || 0
+                                  )
+                                });
+                                notify(
+                                  `Updated balances for ${usr.name}!`,
+                                  'success'
+                                );
+                              }}
+                              className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg"
+                            >
+                              Update Balances
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {adminSubTab === 'branding' && (
                 <div className="bg-[#0d1526] border border-slate-800 p-4 md:p-6 rounded-2xl shadow-xl">
                   <BrandingEditor
-                    key={brandingReady ? JSON.stringify(branding).length : 0}
-                    branding={branding}
+                    key={
+                      brandingReady
+                        ? branding?.updatedAtMs || branding?.brandName || 'branding'
+                        : 'loading'
+                    }
+                    branding={{ ...branding, gateways }}
                     onSave={saveBranding}
                     notify={notify}
                   />
@@ -1369,10 +2458,10 @@ export default function App() {
                 <div className="bg-[#0d1526] border border-slate-800 p-5 md:p-6 rounded-2xl shadow-xl space-y-6">
                   <div>
                     <h3 className="text-lg font-semibold text-white">
-                      Payment Gateways, Branding & Limits
+                      Payment Gateways, Logos &amp; Limits
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      Configure deposit numbers, website logo, provider icons, and withdrawal rules.
+                      Saves directly to Firestore (`settings/gateways` &amp; `settings/branding`).
                     </p>
                   </div>
 
@@ -1410,180 +2499,4 @@ export default function App() {
                       <input
                         type="text"
                         value={gateways.rocket}
-                        onChange={(e) =>
-                          setGateways({ ...gateways, rocket: e.target.value })
-                        }
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-amber-400 font-mono"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="pt-3 border-t border-slate-800 space-y-3">
-                    <h4 className="text-sm font-semibold text-slate-200">
-                      Provider Logos (Upload PNG/JPG or Paste URL)
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      {[
-                        { key: 'bkashIcon', label: 'bKash Logo' },
-                        { key: 'nagadIcon', label: 'Nagad Logo' },
-                        { key: 'rocketIcon', label: 'Rocket Logo' }
-                      ].map((item) => (
-                        <div
-                          key={item.key}
-                          className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold text-slate-300">
-                              {item.label}
-                            </span>
-                            {gateways[item.key] && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setGateways((prev) => ({
-                                    ...prev,
-                                    [item.key]: ''
-                                  }))
-                                }
-                                className="text-[10px] text-red-400 hover:text-red-300 font-semibold"
-                              >
-                                Remove
-                              </button>
-                            )}
-                          </div>
-                          {gateways[item.key] && (
-                            <div className="h-16 bg-slate-900 border border-slate-800 rounded-lg flex items-center justify-center p-2">
-                              <img
-                                src={gateways[item.key]}
-                                alt={item.label}
-                                className="max-h-full max-w-full object-contain"
-                              />
-                            </div>
-                          )}
-                          <input
-                            type="text"
-                            placeholder="Paste PNG URL..."
-                            value={
-                              gateways[item.key]?.startsWith('data:')
-                                ? ''
-                                : gateways[item.key] || ''
-                            }
-                            onChange={(e) =>
-                              setGateways({
-                                ...gateways,
-                                [item.key]: e.target.value
-                              })
-                            }
-                            className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2 text-xs text-white font-mono"
-                          />
-                          <label className="flex items-center justify-center gap-1.5 w-full py-2 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 text-xs font-semibold cursor-pointer transition">
-                            <span>📤</span>
-                            <span>Upload Logo File</span>
-                            <input
-                              type="file"
-                              accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml"
-                              onChange={async (e) => {
-                                const file = e.target.files?.[0];
-                                if (!file) return;
-                                try {
-                                  const compressed = await compressImageFile(file, 256);
-                                  if (compressed.length > 350000) {
-                                    notify(`${item.label} অনেক বড়, একটু ছোট PNG দিন।`, 'error');
-                                    return;
-                                  }
-                                  setGateways((prev) => ({
-                                    ...prev,
-                                    [item.key]: compressed
-                                  }));
-                                  notify(`${item.label} লোড হয়েছে! নিচে Save চাপুন।`, 'success');
-                                } catch {
-                                  notify(`${item.label} লোড করা যায়নি।`, 'error');
-                                }
-                              }}
-                              className="hidden"
-                            />
-                          </label>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <button
-                    onClick={async () => {
-                      try {
-                        const payload = {
-                          bkash: gateways.bkash,
-                          nagad: gateways.nagad,
-                          rocket: gateways.rocket,
-                          binance: gateways.binance,
-                          minWithdraw: Number(gateways.minWithdraw) || 200,
-                          specialReferral: gateways.specialReferral || 'KODA777',
-                          bkashIcon: gateways.bkashIcon || '',
-                          nagadIcon: gateways.nagadIcon || '',
-                          rocketIcon: gateways.rocketIcon || ''
-                        };
-                        await setDoc(
-                          doc(
-                            db,
-                            'artifacts',
-                            appId,
-                            'public',
-                            'data',
-                            'settings',
-                            'gateways'
-                          ),
-                          payload,
-                          { merge: true }
-                        );
-                        notify('সব গেটওয়ে ও লোগো Firebase-এ সেভ হয়েছে!', 'success');
-                      } catch (err) {
-                        console.error(err);
-                        notify('সেভ হয়নি: ' + (err?.code || err?.message), 'error');
-                      }
-                    }}
-                    className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-sm font-bold rounded-xl text-white shadow-lg"
-                  >
-                    Save All Settings & Gateways
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-6">
-              {activeTab === 'deposit' && (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {[
-                    { id: 'bKash', label: 'bKash', number: gateways.bkash, iconUrl: gateways.bkashIcon },
-                    { id: 'Nagad', label: 'Nagad', number: gateways.nagad, iconUrl: gateways.nagadIcon },
-                    { id: 'Rocket', label: 'Rocket', number: gateways.rocket, iconUrl: gateways.rocketIcon }
-                  ].map((p) => (
-                    <div
-                      key={p.id}
-                      onClick={() => setDepositMethod(p.id)}
-                      className="bg-[#0d1526] border border-slate-800 rounded-2xl p-4 space-y-2 cursor-pointer"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="w-16 h-12 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center p-1">
-                          {p.iconUrl ? (
-                            <img src={p.iconUrl} alt={p.label} className="w-full h-full object-contain" />
-                          ) : (
-                            <span className="text-xs font-bold text-slate-400">{p.label}</span>
-                          )}
-                        </div>
-                        <div>
-                          <p className="text-sm font-bold text-white">{p.label}</p>
-                          <p className="text-xs font-mono text-amber-400">{p.number}</p>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {activeTab !== 'deposit' && renderDailyVerificationTasks()}
-            </div>
-          )}
-        </main>
-      </div>
-    </div>
-  );
-}
+                        onChange
